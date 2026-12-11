@@ -275,3 +275,14 @@ body {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+/* 消して放り投げられた文字(thrownText.ts)。本文と同じフォント・色で、本文の上を飛ぶ */
+.thrown-char {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  white-space: pre;
+  color: var(--ink);
+  will-change: transform, opacity;
+  transform-origin: 50% 60%;
+}

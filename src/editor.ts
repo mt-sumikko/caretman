@@ -2,6 +2,7 @@ import { StickmanState, HOP_DURATION, JUMP_DURATION } from './pose';
 import { StickmanRenderer, type RendererElements } from './render';
 import type { Pose } from './types';
 import { delay } from './utils';
+import { measureDeleted, spawnThrownText, type DeletedText } from './thrownText';
 
 /**
  * このファイルの役割(ざっくり):
@@ -52,6 +53,7 @@ export class CaretmanEditor {
   private introDemoActive = false;
   private introDemoCancelled = false;
   private onTextChanged: (() => void) | null = null;
+  private pendingDeleted: DeletedText | null = null; // 消える直前に控えた文字(消えたあとの投げ演出用)
 
   constructor(els: CaretmanEditorElements) {
     this.editor = els.editor;
@@ -169,6 +171,10 @@ export class CaretmanEditor {
       this.introDemoActive = false;
       return;
     }
+    // デモの削除は直接DOMを空にするので、beforeinputが来ない。ここで全体を控えて投げる
+    const all = document.createRange();
+    all.selectNodeContents(this.editor);
+    this.pendingDeleted = measureDeleted(all);
     this.editor.textContent = '';
     this.editor.dispatchEvent(new InputEvent('input', { inputType: 'deleteContentBackward', bubbles: true }));
     this.introDemoActive = false;
@@ -315,6 +321,22 @@ export class CaretmanEditor {
     return { width, height };
   }
 
+  /** 範囲選択がない時の削除用: キャレット直前の1文字(絵文字などは2単位)を控える */
+  private captureCharBeforeCaret(): void {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    const caret = sel.getRangeAt(0);
+    const node = caret.startContainer;
+    if (node.nodeType !== Node.TEXT_NODE || caret.startOffset === 0) return;
+    const text = node.textContent ?? '';
+    const code = text.charCodeAt(caret.startOffset - 1);
+    const back = code >= 0xdc00 && code <= 0xdfff && caret.startOffset > 1 ? 2 : 1;
+    const r = document.createRange();
+    r.setStart(node, caret.startOffset - back);
+    r.setEnd(node, caret.startOffset);
+    this.pendingDeleted = measureDeleted(r);
+  }
+
   private hasCharAfterCaret(): boolean {
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return false;
@@ -408,6 +430,22 @@ export class CaretmanEditor {
     // 何かしら文字が増減した時(打鍵・削除・貼り付け・Undo/Redoなど)に毎回呼ばれるイベント。
     // ここで「増えたか減ったか」を判定して、削除なら放り投げモーションを発火させている
     // (貼り付けは下のpasteイベントで個別に処理するので、ここでは扱わない)
+    // 消える「前」に、何がどこにあるかを控える(inputの時点ではもう文字がない)
+    this.editor.addEventListener('beforeinput', (e) => {
+      const ev = e as InputEvent;
+      this.pendingDeleted = null;
+      if (!ev.inputType?.startsWith('delete') || ev.isComposing) return;
+      const target = ev.getTargetRanges?.()[0];
+      if (target && !target.collapsed) {
+        const r = document.createRange();
+        r.setStart(target.startContainer, target.startOffset);
+        r.setEnd(target.endContainer, target.endOffset);
+        this.pendingDeleted = measureDeleted(r);
+      } else {
+        this.captureCharBeforeCaret();
+      }
+    });
+
     this.editor.addEventListener('input', (e) => {
       const inputEvent = e as InputEvent;
       // IME入力中・変換確定のinputは操作として数えない(打鍵はcompositionupdateで数えている)。
@@ -428,7 +466,11 @@ export class CaretmanEditor {
         inputEvent.inputType?.startsWith('history');
       if (isDeleteType && newLength < this.lastTextLength) {
         this.state.triggerThrow(performance.now(), this.lastTextLength - newLength);
+        if (this.pendingDeleted) {
+          spawnThrownText(this.pendingDeleted, this.state.getThrowDuration(), this.wrap, this.editor);
+        }
       }
+      this.pendingDeleted = null;
       this.lastTextLength = newLength;
       this.updatePlaceholder();
       this.updateFigurePosition();

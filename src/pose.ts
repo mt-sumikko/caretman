@@ -136,6 +136,10 @@ export class StickmanState {
     return this.jumpPhase;
   }
 
+  getThrowDuration(): number {
+    return this.throwDuration;
+  }
+
   isThrowActive(): boolean {
     return this.throwActive;
   }
