@@ -1,8 +1,10 @@
+import { THROW_RELEASE_PROGRESS } from './pose';
+
 /**
  * このファイルの役割(ざっくり):
  * 消した文字を、棒人間の「放り投げ」に合わせて実際に飛ばして消す演出。
  * 消える文字をその場に複製(<span>)して、Web Animations APIで動かすだけの独立した部品。
- * 1. 溜め: 元の位置で少し持ち上がる(投げ時間の30%まで。pose.tsの振り抜き開始と揃える)
+ * 1. 溜め: 元の位置で少し持ち上がる(投げ時間の THROW_RELEASE_PROGRESS まで。pose.tsの振り抜き開始と共通の定数)
  * 2. 振り抜き: 右上へ回転しながら放物線で飛ぶ
  * 3. フェード: 飛びながら薄くなり、1秒以内に消える
  */
@@ -12,7 +14,6 @@ export interface DeletedText {
   rect: DOMRect;
 }
 
-const GRAB_RATIO = 0.3; // pose.tsの放り投げで、振り抜きが始まる進行度(throwT: p<0.3は溜め)と合わせる
 const FLIGHT_MS = 650;
 const MAX_LABEL_CHARS = 12; // 範囲選択が長い時は、先頭だけ飛ばして省略する
 const MAX_CONCURRENT = 8; // 長押しの連続削除でも、画面上に同時に残る数を抑える
@@ -63,7 +64,7 @@ export function spawnThrownText(
   wrap.appendChild(el);
   active++;
 
-  const grabMs = throwDuration * GRAB_RATIO;
+  const grabMs = throwDuration * THROW_RELEASE_PROGRESS;
   const total = grabMs + FLIGHT_MS;
   const launch = grabMs / total;
   const dist = (2 + Math.random() * 1.5) * em + Math.min(4, chars.length) * 0.4 * em;
