@@ -173,21 +173,6 @@ export class SoundFx {
     src.stop(o.t + a + o.dur + 0.05);
   }
 
-  /** ピッチが下がる短い正弦波(床が受け止める「トン」) */
-  private thump(t: number, f1: number, f2: number, dur: number, gain: number, pan = 0): void {
-    const ctx = this.ctx!;
-    const osc = ctx.createOscillator();
-    osc.frequency.setValueAtTime(f1, t);
-    osc.frequency.exponentialRampToValueAtTime(f2, t + dur);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(gain, t + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    osc.connect(g).connect(this.out(pan));
-    osc.start(t);
-    osc.stop(t + dur + 0.05);
-  }
-
   /** 軽いタップ(踏み込み・踏み切り用。音程成分なし) */
   private softTap(ms: number, k = 1): void {
     const t = this.at(ms);
@@ -195,12 +180,18 @@ export class SoundFx {
     this.burst({ t, dur: 0.04, type: 'lowpass', f: 800, gain: 0.22 * k });
   }
 
-  /** 足音: かかとの「カツ」+体重の「トン」 */
+  /** 足音: 軽い「トッ」。音程のある低音(サイン波)は重く金属っぽくなるので使わず、ノイズだけで作る */
   private footstep(ms: number, k = 1): void {
     const t = this.at(ms);
-    this.burst({ t, dur: 0.035, type: 'bandpass', f: rand(1900, 2800), q: 1.4, gain: 0.32 * k });
-    this.burst({ t: t + 0.006, dur: 0.07, type: 'lowpass', f: rand(380, 520), gain: 0.55 * k });
-    this.thump(t + 0.004, rand(120, 140), 55, 0.08, 0.35 * k);
+    this.burst({ t, dur: 0.025, type: 'bandpass', f: rand(1800, 2600), q: 0.9, gain: 0.2 * k });
+    this.burst({ t: t + 0.003, dur: 0.045, type: 'lowpass', f: rand(500, 700), gain: 0.3 * k });
+  }
+
+  /** 貼り付けの「ぺしっ」: 軽く1回叩くだけ(共鳴するフィルタや低音は使わない) */
+  private pat(ms: number, k = 1): void {
+    const t = this.at(ms);
+    this.burst({ t, dur: 0.03, type: 'bandpass', f: rand(1500, 2100), q: 0.6, gain: 0.22 * k });
+    this.burst({ t, dur: 0.05, type: 'lowpass', f: 900, gain: 0.2 * k });
   }
 
   /** 靴底がこすれる「ザッ」 */
@@ -295,42 +286,6 @@ export class SoundFx {
     this.burst({ t, dur: 0.02, type: 'highpass', f: 3000, gain: 0.1 * k });
   }
 
-  /** 重い物を押す「ズズズ…」(床との摩擦がガタつく) */
-  private push(ms: number, dur: number): void {
-    const ctx = this.ctx!;
-    const t = this.at(ms);
-    const src = ctx.createBufferSource();
-    src.buffer = this.noise;
-    const flt = ctx.createBiquadFilter();
-    flt.type = 'bandpass';
-    flt.frequency.value = 420;
-    flt.Q.value = 1.6;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.5, t + 0.05);
-    g.gain.setValueAtTime(0.5, t + dur * 0.8);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    // スティックスリップ(引っかかっては滑る)を振幅のゆれで
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = rand(16, 22);
-    const lfoGain = ctx.createGain();
-    lfoGain.gain.value = 0.35;
-    const trem = ctx.createGain();
-    trem.gain.value = 0.65;
-    lfo.connect(lfoGain).connect(trem.gain);
-    src.connect(flt).connect(trem).connect(g).connect(this.master!);
-    src.start(t, rand(0, 1));
-    lfo.start(t);
-    src.stop(t + dur + 0.05);
-    lfo.stop(t + dur + 0.05);
-  }
-
-  /** ため息「はぁ〜」 */
-  private sigh(ms: number): void {
-    const t = this.at(ms);
-    this.burst({ t, dur: 0.9, type: 'bandpass', f: 1300, f2: 450, q: 2.2, gain: 0.22, attack: 0.18 });
-  }
-
   // ---------- 状態の監視 ----------
 
   update(now: number, pose: Pose, cues: SoundCues): void {
@@ -389,29 +344,18 @@ export class SoundFx {
       }
     }
 
-    // 貼り付け: 踏ん張って「ズズズ」と押し込む
-    if (cues.pasteStart !== prev.pasteStart) {
-      this.footstep(cues.pasteStart, 0.9);
-      this.cloth(cues.pasteStart, 0.1, 0.8);
-      this.push(cues.pasteStart + 40, cues.pasteDuration / 1000 + 0.1);
-    }
+    // 貼り付け: 軽く「ぺしっ」と1回だけ
+    if (cues.pasteStart !== prev.pasteStart) this.pat(cues.pasteStart + 40, 0.9);
 
-    // 長い待機(煽り): 左右に体重を移すたびに「トッ」
+    // 長い待機(煽り): ほぼ無音。体重移動のたびに、聞こえるか聞こえないかの小さな「トッ」だけ
     if (status === '長い待機' && prevStatus === '長い待機') {
       const s0 = Math.sign(Math.sin((prevNow / SWING_PERIOD_MS) * Math.PI * 2));
       const s1 = Math.sign(Math.sin((now / SWING_PERIOD_MS) * Math.PI * 2));
-      if (s0 !== s1) {
-        this.footstep(now + 60, 0.55);
-        this.cloth(now + 30, 0.12, 0.5);
-      }
+      if (s0 !== s1) this.footstep(now + 60, 0.15);
     }
 
-    // あきらめて座り込む: 腰を下ろす「ドサッ」+ため息
-    if (status === 'あきらめて着席' && prevStatus !== 'あきらめて着席') {
-      this.cloth(now + 150, 0.5, 0.7);
-      this.heavy(now + 650, 0.9);
-      this.sigh(now + 1100);
-    }
+    // あきらめて座り込む: ゆっくり「ペタン」と座るので、腰を下ろす瞬間にごく小さく1回だけ
+    if (status === 'あきらめて着席' && prevStatus !== 'あきらめて着席') this.pat(now + 650, 0.35);
 
     // 選択中: 両腕を上げる「サッ」
     if (status === '選択中' && prevStatus !== '選択中') this.cloth(now, 0.12, 0.8);
