@@ -1,4 +1,4 @@
-import { StickmanState, HOP_DURATION, JUMP_DURATION } from './pose';
+import { StickmanState, HOP_DURATION, JUMP_DURATION, type SoundCues } from './pose';
 import { StickmanRenderer, type RendererElements } from './render';
 import type { Pose } from './types';
 import { delay } from './utils';
@@ -56,6 +56,9 @@ export class CaretmanEditor {
   private pendingDeleted: DeletedText | null = null; // 消える直前に控えた文字(消えたあとの投げ演出用)
   private pendingWhitespaceOnly = false; // 消えるのが空白だけ(飛ばすものがない)なら、投げモーションも出さない
 
+  /** 毎フレーム、計算したポーズと各アクションの開始時刻を渡す口(効果音用) */
+  onPose: ((now: number, pose: Pose, cues: SoundCues) => void) | null = null;
+
   constructor(els: CaretmanEditorElements) {
     this.editor = els.editor;
     this.wrap = els.wrap;
@@ -83,6 +86,10 @@ export class CaretmanEditor {
 
   setTextureEnabled(v: boolean): void {
     this.textureEnabled = v && this.renderer.roughAvailable;
+  }
+
+  focus(): void {
+    this.editor.focus();
   }
 
   /** 初回デモが自動で文字を打ち込んでいる最中かどうか */
@@ -251,9 +258,63 @@ export class CaretmanEditor {
         betweenChars: document.activeElement === this.editor && this.hasCharAfterCaret(),
         onEnterArc: () => this.updateFigurePosition('jump'),
       });
+      this.onPose?.(now, this.currentPose, this.state.getSoundCues());
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
+  }
+
+  // ---- 音つきデモ用の操作(実際のキー操作と同じ経路でイベントを起こす) ----
+  demoClear(): void {
+    this.cancelIntroDemo();
+    this.editor.focus();
+    this.editor.textContent = '';
+    this.lastTextLength = 0;
+    this.editor.dispatchEvent(new InputEvent('input', { inputType: 'insertText', bubbles: true }));
+  }
+
+  demoType(ch: string): void {
+    this.editor.focus();
+    document.execCommand('insertText', false, ch);
+  }
+
+  demoBackspace(): void {
+    this.editor.focus();
+    this.pendingDeleted = null;
+    this.pendingWhitespaceOnly = false;
+    this.captureCharBeforeCaret(); // execCommandではbeforeinputが来ないブラウザがあるので自前で控える
+    document.execCommand('delete', false);
+  }
+
+  demoEnter(): void {
+    this.editor.focus();
+    this.state.triggerJumpAnticipate(performance.now());
+    document.execCommand('insertLineBreak', false);
+  }
+
+  demoPaste(text: string): void {
+    this.editor.focus();
+    this.state.triggerPaste(performance.now(), Array.from(text).length);
+    document.execCommand('insertText', false, text);
+  }
+
+  /** 今の行の先頭(toStart)/末尾へキャレットを飛ばす。selectionchange経由で位置合わせ→ホップ */
+  demoMoveInLine(toStart: boolean): void {
+    this.editor.focus();
+    window.getSelection()?.modify?.('move', toStart ? 'backward' : 'forward', 'lineboundary');
+  }
+
+  demoSelectLine(): void {
+    window.getSelection()?.modify?.('extend', 'backward', 'lineboundary');
+  }
+
+  demoCollapse(): void {
+    window.getSelection()?.collapseToEnd();
+  }
+
+  /** 最後の操作からms経ったことにする(キャレットのフリ・煽り・座り込みの確認用) */
+  demoIdle(ms: number): void {
+    this.state.debugSetIdle(performance.now(), ms);
   }
 
   // ---- キャレット座標の取得と追従 ----
