@@ -5,6 +5,7 @@ import { INTRO_DEMO_STORAGE_KEY } from './introDemo';
 import { Autosaver, contentToHtml, loadSavedContent, shouldShowAutosaveNotice } from './autosave';
 import { delay } from './utils';
 import { Toast } from './toast';
+import { SoundFx } from './sound';
 
 /**
  * このファイルの役割(ざっくり):
@@ -82,6 +83,40 @@ void (async () => {
   if (shouldShowAutosaveNotice()) toast.show('入力内容はこのブラウザに自動保存されます');
 })();
 
+// ---- 効果音(初期はオフ。オンにした設定は次回以降も覚えている) ----
+const sfx = new SoundFx();
+editor.onPose = (now, pose, cues) => sfx.update(now, pose, cues);
+
+// ブラウザ(特にiOS)は、タップ・キー入力の「中」でないと音を有効化させてくれない。
+// 指が触れた瞬間のpointerdownでは許可されないことがあるので、click/touchend/keydownで受ける。
+// オフの間は何もしない(音を使わない人の画面に、音声の再生状態を作らないため)
+const unlockSound = (): void => {
+  if (sfx.enabled) sfx.unlock();
+};
+for (const type of ['click', 'touchend', 'keydown'] as const) {
+  window.addEventListener(type, unlockSound, { capture: true });
+}
+
+const soundButtons = [requireEl<HTMLButtonElement>('btn-sound'), requireEl<HTMLButtonElement>('sp-sound-btn')];
+const renderSoundButtons = (): void => {
+  for (const b of soundButtons) {
+    b.setAttribute('aria-pressed', String(sfx.enabled));
+    b.title = sfx.enabled ? '効果音: オン' : '効果音: オフ';
+  }
+};
+renderSoundButtons();
+for (const b of soundButtons) {
+  b.addEventListener('click', () => {
+    sfx.enabled = !sfx.enabled;
+    if (sfx.enabled) {
+      sfx.preview(); // 鳴ったことが分かるよう、足音を1回だけ
+    }
+    renderSoundButtons();
+    toast.show(sfx.enabled ? '効果音をオンにしました' : '効果音をオフにしました', 2000);
+    editor.focus();
+  });
+}
+
 // 本文が空の時にボタンを押しても、空のファイルを渡すのではなく「書くとできること」を案内する
 // (disabledにしないのは、押せない理由が伝わらず、押した時に案内を出すこともできなくなるため)
 const EMPTY_DOWNLOAD_HINT = 'なにか書くと、.txtファイルでダウンロードできます';
@@ -143,4 +178,9 @@ if (import.meta.env.DEV) {
     const [{ DebugPanel }] = await Promise.all([import('./debugPanel'), import('./debug.css')]);
     new DebugPanel(editor);
   })();
+}
+
+// 音つきデモ・テスト音ボタンは、開発ビルドか、URLに ?sound-debug を付けた時だけ読み込む(普段の画面には出さない)
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('sound-debug')) {
+  void import('./soundDebug').then(({ mountSoundDebug }) => mountSoundDebug(editor, sfx, renderSoundButtons));
 }

@@ -16,7 +16,7 @@ import type { Point, Pose, JumpPhase } from './types';
 
 export const LONG_IDLE_MS = 30000; // これだけ何も操作がないと「長い待機(煽り)」(10秒だと早すぎたので30秒に)
 const CARET_POSE_DELAY_MS = 3000; // 打つ/歩行の手を止めてから、キャレットのフリ(腕上げ)を始めるまでの間(基本ポーズで繋ぐ)
-const SWING_PERIOD_MS = 1800; // 長い待機(煽り)で左右に体重移動する1往復の時間。せわしなさ=ウザさ
+export const SWING_PERIOD_MS = 1800; // 長い待機(煽り)で左右に体重移動する1往復の時間。せわしなさ=ウザさ
 const TAUNT_SPEED = 0.08; // 通常の立ち姿⇔煽りポーズ(腕を真横・広いスタンス)の切り替え速度
 const GIVE_UP_MS = 5 * 60 * 1000; // 5分煽ったら諦めて座る
 export const TYPE_HOLD_MS = 300; // 最後の入力・移動からこの間は「打っている(歩き)」
@@ -61,6 +61,21 @@ const neutral = {
 // 立ち姿の膝(腰と足先のちょうど中間=まっすぐ伸びた脚)
 const standKneeL: Point = lerpPoint(neutral.hip, neutral.legL, 0.5);
 const standKneeR: Point = lerpPoint(neutral.hip, neutral.legR, 0.5);
+
+/** 効果音用: 各アクションの開始時刻(値が変わったら、そのアクションが新しく発火したと分かる) */
+export interface SoundCues {
+  anticipateStart: number;
+  jumpStart: number;
+  braceStart: number;
+  throwStart: number;
+  throwDuration: number;
+  pasteStart: number;
+  pasteDuration: number;
+  hopStart: number;
+  /** キャレットが最後に実際に動いた時刻(歩きの足音は打鍵と同時に鳴らすので、ここを見る) */
+  moveTime: number;
+  jumping: boolean;
+}
 
 export interface ComputePoseOptions {
   /** キャレットの後ろに文字があるか(=文字の間にいるか) */
@@ -197,6 +212,27 @@ export class StickmanState {
     this.hopActive = true;
     this.hopDir = dir >= 0 ? 1 : -1;
     this.hopStart = now;
+  }
+
+  getSoundCues(): SoundCues {
+    return {
+      anticipateStart: this.anticipateStart,
+      jumpStart: this.jumpStart,
+      braceStart: this.braceStart,
+      throwStart: this.throwStart,
+      throwDuration: this.throwDuration,
+      pasteStart: this.pasteStart,
+      pasteDuration: this.pasteDuration,
+      hopStart: this.hopStart,
+      moveTime: this.lastMoveTime,
+      jumping: this.jumpPhase !== 'none',
+    };
+  }
+
+  /** デバッグ・デモ用: 最後の操作からidleMs経ったことにする */
+  debugSetIdle(now: number, idleMs: number): void {
+    this.lastKeyTime = now - idleMs;
+    this.lastMoveTime = -Infinity;
   }
 
   /** デバッグ用: 「5分経過」状態にremainingMsだけ早く到達させる */

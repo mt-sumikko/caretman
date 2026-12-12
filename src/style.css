@@ -72,6 +72,20 @@ body {
   height: 1.1em;
 }
 
+/* 効果音のトグル。アイコンだけの控えめなボタン(オフの間は×、オンの間は音波が出る) */
+.sound-btn .snd-icon {
+  width: 1.3em;
+  height: 1.3em;
+}
+.sound-btn[aria-pressed='true'] .snd-mute,
+.sound-btn[aria-pressed='false'] .snd-wave {
+  display: none;
+}
+.sound-btn[aria-pressed='false'] {
+  color: var(--ink-muted);
+  border-color: var(--ink-muted);
+}
+
 /* SPではヘッダーのボタンを消し、右上の丸いボタン(.sp-dl-btn)に置き換える */
 @media (max-width: 768px) {
   .toolbar {
@@ -167,13 +181,45 @@ body {
   z-index: 1000;
 }
 
+.sp-sound-btn {
+  display: none;
+  position: fixed;
+  top: 76px; /* ダウンロード/共有ボタンのすぐ下 */
+  right: 16px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  align-items: center;
+  justify-content: center;
+  appearance: none;
+  border: none;
+  background: var(--menu-bg);
+  color: var(--ink);
+  opacity: 0.9;
+  box-shadow:
+    0 1px 4px rgba(0, 0, 0, 0.08),
+    0 1px 10px rgba(0, 0, 0, 0.05);
+  cursor: pointer;
+  z-index: 1000;
+}
+
+.sp-sound-btn .snd-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.sp-sound-btn[aria-pressed='false'] {
+  color: var(--ink-muted);
+}
+
 .sp-dl-btn svg {
   width: 24px;
   height: 24px;
 }
 
 @media (max-width: 768px) {
-  .sp-dl-btn {
+  .sp-dl-btn,
+  .sp-sound-btn {
     display: flex;
   }
 }
@@ -285,4 +331,34 @@ body {
   color: var(--ink);
   will-change: transform, opacity;
   transform-origin: 50% 60%;
+}
+
+/* 効果音の確認用パネル(soundDebug.ts)。開発ビルドか ?sound-debug の時だけ作られる */
+.sound-debug {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 1001;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.sound-debug-btn {
+  appearance: none;
+  background: var(--bg);
+  border: 1px solid var(--ink);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 0 14px;
+  min-height: 36px;
+  font: inherit;
+  cursor: pointer;
+}
+.sound-debug-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.sound-debug-state {
+  color: var(--ink-muted);
 }
