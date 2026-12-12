@@ -29,7 +29,6 @@ export class SoundFx {
   private prevStatus = '';
   private prevNow = 0;
   private prevCues: SoundCues | null = null;
-  private prevBlink = false;
   private lastThrowSound = -Infinity;
   private lastStep = -Infinity;
   private stepSide = false;
@@ -263,22 +262,6 @@ export class SoundFx {
     src.stop(t + dur + 0.05);
   }
 
-  /** 服のこすれ「サッ」(細かい粒を何個か) */
-  private cloth(ms: number, dur: number, k = 1): void {
-    const t0 = this.at(ms);
-    const n = Math.max(3, Math.round(dur * 30));
-    for (let i = 0; i < n; i++) {
-      this.burst({
-        t: t0 + Math.random() * dur,
-        dur: rand(0.02, 0.06),
-        type: 'bandpass',
-        f: rand(2500, 5500),
-        q: 1.2,
-        gain: rand(0.05, 0.12) * k,
-      });
-    }
-  }
-
   /** 着地・座り込みの重い「ドッ」 */
   private heavy(ms: number, k = 1): void {
     const t = this.at(ms);
@@ -310,7 +293,6 @@ export class SoundFx {
         this.lastStep = m;
         this.stepSide = !this.stepSide;
         this.footstep(performance.now(), this.stepSide ? rand(0.85, 1) : rand(0.7, 0.85)); // 左右で強さを少し変える
-        if (Math.random() < 0.3) this.cloth(performance.now(), 0.06, 0.4);
       }
     }
 
@@ -321,7 +303,6 @@ export class SoundFx {
     if (cues.jumpStart !== prev.jumpStart) {
       this.softTap(cues.jumpStart, 0.7);
       this.whoosh(cues.jumpStart, JUMP_DURATION / 1000, 0.35);
-      this.cloth(cues.jumpStart, 0.15, 0.7);
     }
     if (cues.braceStart !== prev.braceStart) {
       this.heavy(cues.braceStart, 0.9);
@@ -356,13 +337,5 @@ export class SoundFx {
 
     // あきらめて座り込む: ゆっくり「ペタン」と座るので、腰を下ろす瞬間にごく小さく1回だけ
     if (status === 'あきらめて着席' && prevStatus !== 'あきらめて着席') this.pat(now + 650, 0.35);
-
-    // 選択中: 両腕を上げる「サッ」
-    if (status === '選択中' && prevStatus !== '選択中') this.cloth(now, 0.12, 0.8);
-
-    // キャレットのフリで腕を上げる瞬間
-    const blinking = pose.blinkOpacity !== null;
-    if (blinking && !this.prevBlink) this.cloth(now, 0.1, 0.5);
-    this.prevBlink = blinking;
   }
 }
