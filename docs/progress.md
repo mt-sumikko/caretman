@@ -68,3 +68,37 @@ main にマージ済み。Mac では音が出ること、スマホでも「割�
 ### 次にやること
 - 新しいチャットで段階3（body+）。この要件書と `docs/progress.md` を読んでから始める
 - 進め方の目安: まずカメラ映像と姿勢推定だけ出して「投げた」を検出できるかを確かめ、しきい値が決まってからエディタの削除とつなぐ。「検出だけ」と「エディタとつなぐ」でチャットを分けてもよい
+
+---
+
+## 段階3: body+ — 「検出だけ」を作成中（ブランチ `claude/clever-pasteur-p5hrp3`）
+
+`/body/` に、カメラ＋姿勢推定＋腕の振り抜き検出＋しきい値調整UIだけを作った。エディタとはまだつないでいない。
+
+### できたこと
+- `body/index.html` + `src/body/*`（vite の input に追加）
+  - `poseTracker.ts`: MediaPipe PoseLandmarker（lite）のラッパ。GPU が使えなければ CPU
+  - `camera.ts`: getUserMedia と状態（idle / requesting / ready / denied / unavailable）
+  - `throwDetector.ts`: 映像に依存しない検出ロジック。手首の速さ（肩幅/秒）を左右別に見て、ピーク後に「投げた」を返す。強さは 0〜1
+  - `detectorConfig.ts`: しきい値の型・初期値・localStorage 保存（キー `caretman:body:detector`）
+  - `devPanel.ts` / `body.css`: 速さグラフ、スライダー、検出ログ、直近5秒の座標をJSON保存
+- 同梱: モデル `public/body/mediapipe/pose_landmarker_lite.task`（git に入れる）。wasm は `scripts/copy-mediapipe.mjs` が dev/build の前に `node_modules` から `public/body/mediapipe/wasm` へコピー（git管理外）。CDN は使わない
+- 本体（`/`）のバンドルは増えていない（MediaPipe は `/body/` のチャンクだけ）
+
+### 権利まわり
+- `@mediapipe/tasks-vision` は Apache-2.0。LICENSE / NOTICE は wasm と一緒に `public/body/` へコピーされる
+- モデルカードのライセンス表記は未確認（MediaPipe のモデルは通常 Apache-2.0）。公開前に目視で確認する
+
+### 自動確認済み
+- 合成データ: 手を上げる / 軽く振る / ゆっくり横切る → 反応なし。250ms 以内の大きな振り抜き → 1回検出、速いほど強さが上がる。見失い→復帰の瞬間移動 → 反応なし
+- Chromium の疑似カメラ: モデルと wasm が読めてエラーなし、「人が映っていません」の表示まで確認
+
+### 未確認（実機でお願い）
+- 実際に腕を振って、しきい値（初期値 10 肩幅/秒）が妥当か。`npm run dev` → http://localhost:5173/body/ で調整する
+- 左右どちらの腕でも反応するか / 手を上げただけ・座り直しで誤検出しないか
+- カメラ拒否の表示（この環境では権限ダイアログがなく再現できなかった）
+- 発表用 PC での fps・重さ
+
+### 未決・次にやること
+- 調整後のしきい値を `DEFAULT_CONFIG` に反映する。誤検出が多ければ「振り下ろす方向」の条件を足す
+- 検出が固まったら、エディタとつなぐ（別チャット可）: `main.ts` の組み立てを `mountEditor` に切り出し、`SoundFx` に初期値（`defaultOn` / `storageKey`）を渡せるようにする

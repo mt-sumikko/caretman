@@ -1,0 +1,142 @@
+/* body+ 検出テストページ(/body/)の見た目。開発用なので素朴に */
+:root {
+  --ink: #2c2320;
+  --bg: #faf8f3;
+  --line: #ddd8cc;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #eae7dd;
+    --bg: #1c1b18;
+    --line: #3a382f;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Yu Gothic', sans-serif;
+}
+.page {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 16px;
+}
+h1 {
+  font-size: 18px;
+  margin: 0 0 12px;
+}
+button {
+  font: inherit;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+button.small {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.intro p {
+  max-width: 34em;
+  line-height: 1.7;
+}
+.status {
+  min-height: 1.5em;
+  font-size: 13px;
+}
+.status[data-kind='warn'] {
+  color: #b36b00;
+}
+.status[data-kind='error'] {
+  color: #c0392b;
+}
+.layout {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.stage {
+  position: relative;
+  width: 480px;
+  max-width: 100%;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #000;
+}
+.stage[hidden] {
+  display: none;
+}
+.stage video,
+.stage canvas {
+  display: block;
+  width: 100%;
+  transform: scaleX(-1); /* 鏡のように左右反転して見せる(検出の座標には影響しない) */
+}
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+.stage.video-hidden video {
+  opacity: 0; /* 骨格だけ見せる */
+}
+.stage .small {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  border-color: transparent;
+}
+.stage.thrown {
+  border-color: #3ac26a;
+}
+.dev {
+  flex: 1 1 360px;
+  min-width: 320px;
+}
+.dev-graph {
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+}
+.dev-graph.flash {
+  border-color: #3ac26a;
+  background: rgba(58, 194, 106, 0.15);
+}
+.dev-legend {
+  font-size: 12px;
+  display: flex;
+  gap: 12px;
+  margin: 4px 0 10px;
+}
+.dev-row {
+  display: grid;
+  grid-template-columns: 14em 1fr 3.5em;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  margin: 4px 0;
+}
+.dev-actions {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+.dev-log {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding-left: 1.4em;
+  max-height: 220px;
+  overflow: auto;
+}
