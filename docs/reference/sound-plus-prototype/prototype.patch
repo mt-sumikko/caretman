@@ -1,0 +1,433 @@
+diff --git a/index.html b/index.html
+index 1dbacfb..4891cae 100644
+--- a/index.html
++++ b/index.html
+@@ -42,6 +42,12 @@
+     <meta name="twitter:image:alt" content="文字の横で入力待ちをする棒人間のキャレット" />
+   </head>
+   <body>
++    <div class="sound-bar">
++      <button id="btn-demo" class="sb-btn sb-main" type="button">音つきデモ</button>
++      <button id="btn-test" class="sb-btn" type="button">テスト音</button>
++      <button id="btn-sound" class="sb-btn" type="button" aria-pressed="true">音 ON</button>
++      <span id="sound-state" class="sb-state">音: 未起動</span>
++    </div>
+     <div class="page">
+       <header class="toolbar">
+         <!-- 本文を.txtファイルとしてダウンロードする(PCのみ表示) -->
+diff --git a/src/editor.ts b/src/editor.ts
+index 7d3fd4d..d4f61c0 100644
+--- a/src/editor.ts
++++ b/src/editor.ts
+@@ -1,4 +1,5 @@
+-import { StickmanState, HOP_DURATION, JUMP_DURATION } from './pose';
++import { StickmanState, HOP_DURATION, JUMP_DURATION, type SoundCues } from './pose';
++
+ import { StickmanRenderer, type RendererElements } from './render';
+ import type { Pose } from './types';
+ import { delay } from './utils';
+@@ -47,6 +48,8 @@ export class CaretmanEditor {
+   private lastLineY: number | null = null;
+   private lastCaretX: number | null = null;
+   private lastTextLength = 0;
++  /** 消される直前の文字と、その画面上の位置(放り投げアニメ用) */
++  private pendingDeleted: { text: string; rect: DOMRect } | null = null;
+   private lastCompositionData = ''; // 直前のcompositionupdateで届いた入力中の文字列
+   private currentPose: Pose | null = null;
+   private introDemoActive = false;
+@@ -142,6 +145,142 @@ export class CaretmanEditor {
+    * プレースホルダーではなく実際にDOMへ文字を打ち込むので、打鍵/削除の一連のモーションが
+    * 実際に発火する。ユーザーが操作(クリック/キー入力)した時点で即座に中断する。
+    */
++  onPose: ((now: number, pose: Pose, cues: SoundCues) => void) | null = null;
++
++  // ---- 音つきデモ用の操作(実際のキー操作と同じ経路でイベントを起こす) ----
++  demoType(ch: string): void {
++    this.editor.focus();
++    document.execCommand('insertText', false, ch);
++  }
++
++  demoBackspace(): void {
++    this.editor.focus();
++    this.captureDeletionFromSelection(); // execCommandではbeforeinputが来ないブラウザがあるので自前で控える
++    document.execCommand('delete', false);
++  }
++
++  demoEnter(): void {
++    this.editor.focus();
++    this.state.triggerJumpAnticipate(performance.now());
++    document.execCommand('insertLineBreak', false);
++  }
++
++  demoPaste(text: string): void {
++    this.editor.focus();
++    this.state.triggerPaste(performance.now(), Array.from(text).length);
++    document.execCommand('insertText', false, text);
++  }
++
++  /** 今の行の先頭(toStart)/末尾へキャレットを飛ばす。selectionchange経由で位置合わせ→ホップ */
++  demoMoveInLine(toStart: boolean): void {
++    this.editor.focus();
++    const sel = window.getSelection();
++    sel?.modify?.('move', toStart ? 'backward' : 'forward', 'lineboundary');
++  }
++
++  demoSelectLine(): void {
++    const sel = window.getSelection();
++    sel?.modify?.('extend', 'backward', 'lineboundary');
++  }
++
++  demoCollapse(): void {
++    window.getSelection()?.collapseToEnd();
++  }
++
++  demoClear(): void {
++    this.cancelIntroDemo();
++    this.editor.focus();
++    this.editor.textContent = '';
++    this.lastTextLength = 0;
++    this.editor.dispatchEvent(new InputEvent('input', { inputType: 'insertText', bubbles: true }));
++  }
++
++  demoIdle(ms: number): void {
++    this.state.debugSetIdle(performance.now(), ms);
++  }
++
++  private measureRange(r: Range): { text: string; rect: DOMRect } | null {
++    const text = r.toString();
++    if (!text.trim()) return null; // 改行だけの削除は投げない
++    const rects = r.getClientRects();
++    const rect = rects.length > 0 ? rects[0] : r.getBoundingClientRect();
++    if (!rect || (rect.width === 0 && rect.height === 0)) return null;
++    return { text, rect };
++  }
++
++  /** 選択範囲(なければキャレット直前の1文字)を、消される文字として控える */
++  private captureDeletionFromSelection(): void {
++    const sel = window.getSelection();
++    if (!sel || sel.rangeCount === 0) return;
++    if (!sel.isCollapsed) {
++      this.pendingDeleted = this.measureRange(sel.getRangeAt(0));
++      return;
++    }
++    const caret = sel.getRangeAt(0);
++    const node = caret.startContainer;
++    if (node.nodeType === Node.TEXT_NODE && caret.startOffset > 0) {
++      const r = document.createRange();
++      const text = node.textContent ?? '';
++      // サロゲートペア(絵文字など)は2単位ぶん戻る
++      const code = text.charCodeAt(caret.startOffset - 1);
++      const back = code >= 0xdc00 && code <= 0xdfff && caret.startOffset > 1 ? 2 : 1;
++      r.setStart(node, caret.startOffset - back);
++      r.setEnd(node, caret.startOffset);
++      this.pendingDeleted = this.measureRange(r);
++    }
++  }
++
++  /**
++   * 消した文字を、棒人間の放り投げに合わせて飛ばす。
++   * 溜め(0〜30%): 足元で少し持ち上がる → 振り抜き(30%〜): 右上へ回転しながら放物線で飛び、フェードアウト
++   */
++  private spawnThrownText(del: { text: string; rect: DOMRect }, throwDuration: number): void {
++    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
++    const chars = Array.from(del.text);
++    const label = chars.length > 12 ? chars.slice(0, 12).join('') + '…' : del.text;
++    const wrapRect = this.wrap.getBoundingClientRect();
++    const cs = getComputedStyle(this.editor);
++    const fontSize = parseFloat(cs.fontSize) || 20;
++    const el = document.createElement('span');
++    el.className = 'thrown-char';
++    el.textContent = label.replace(/\n/g, ' ');
++    el.setAttribute('aria-hidden', 'true');
++    el.style.left = `${del.rect.left - wrapRect.left}px`;
++    el.style.top = `${del.rect.top - wrapRect.top}px`;
++    el.style.font = cs.font;
++    el.style.lineHeight = `${del.rect.height}px`;
++    this.wrap.appendChild(el);
++
++    const em = fontSize;
++    const grabMs = throwDuration * 0.3;
++    const flightMs = 700;
++    const total = grabMs + flightMs;
++    const launch = grabMs / total;
++    const dist = (2 + Math.random() * 1.5) * em + Math.min(4, chars.length) * 0.4 * em; // 右へ飛ぶ距離
++    const peak = (2.2 + Math.random() * 1.2) * em; // 放物線の高さ
++    const spin = (Math.random() < 0.5 ? -1 : 1) * (300 + Math.random() * 300);
++    const liftX = -0.1 * em;
++    const liftY = -0.3 * em;
++    const frames: Keyframe[] = [
++      { offset: 0, transform: 'translate(0,0) rotate(0deg)', opacity: 1 },
++      { offset: launch, transform: `translate(${liftX}px,${liftY}px) rotate(-8deg)`, opacity: 1 },
++    ];
++    const steps = 8;
++    for (let i = 1; i <= steps; i++) {
++      const u = i / steps;
++      const x = liftX + dist * u;
++      const y = liftY - peak * 4 * u * (1 - u) * 0.9 + u * u * em * 1.2; // 上がって、重力で少し落ちる
++      frames.push({
++        offset: launch + (1 - launch) * u,
++        transform: `translate(${x}px,${y}px) rotate(${spin * u}deg) scale(${1 - u * 0.25})`,
++        opacity: u < 0.35 ? 1 : Math.max(0, 1 - (u - 0.35) / 0.65),
++      });
++    }
++    const anim = el.animate(frames, { duration: total, easing: 'linear', fill: 'forwards' });
++    anim.onfinish = () => el.remove();
++    window.setTimeout(() => el.remove(), total + 500);
++  }
++
+   async runIntroDemo(text: string): Promise<void> {
+     if (this.introDemoCancelled) return;
+     this.introDemoActive = true;
+@@ -244,6 +383,7 @@ export class CaretmanEditor {
+         betweenChars: document.activeElement === this.editor && this.hasCharAfterCaret(),
+         onEnterArc: () => this.updateFigurePosition('jump'),
+       });
++      this.onPose?.(now, this.currentPose, this.state.getSoundCues());
+       requestAnimationFrame(loop);
+     };
+     requestAnimationFrame(loop);
+@@ -408,6 +548,20 @@ export class CaretmanEditor {
+     // 何かしら文字が増減した時(打鍵・削除・貼り付け・Undo/Redoなど)に毎回呼ばれるイベント。
+     // ここで「増えたか減ったか」を判定して、削除なら放り投げモーションを発火させている
+     // (貼り付けは下のpasteイベントで個別に処理するので、ここでは扱わない)
++    this.editor.addEventListener('beforeinput', (e) => {
++      const ev = e as InputEvent;
++      if (!ev.inputType?.startsWith('delete') || ev.isComposing) return;
++      const target = ev.getTargetRanges?.()[0];
++      if (target && !target.collapsed) {
++        const r = document.createRange();
++        r.setStart(target.startContainer, target.startOffset);
++        r.setEnd(target.endContainer, target.endOffset);
++        this.pendingDeleted = this.measureRange(r);
++      } else {
++        this.captureDeletionFromSelection();
++      }
++    });
++
+     this.editor.addEventListener('input', (e) => {
+       const inputEvent = e as InputEvent;
+       // IME入力中・変換確定のinputは操作として数えない(打鍵はcompositionupdateで数えている)。
+@@ -428,7 +582,9 @@ export class CaretmanEditor {
+         inputEvent.inputType?.startsWith('history');
+       if (isDeleteType && newLength < this.lastTextLength) {
+         this.state.triggerThrow(performance.now(), this.lastTextLength - newLength);
++        if (this.pendingDeleted) this.spawnThrownText(this.pendingDeleted, this.state.getSoundCues().throwDuration);
+       }
++      this.pendingDeleted = null;
+       this.lastTextLength = newLength;
+       this.updatePlaceholder();
+       this.updateFigurePosition();
+diff --git a/src/main.ts b/src/main.ts
+index e7a850d..dc00048 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -5,6 +5,8 @@ import { INTRO_DEMO_STORAGE_KEY } from './introDemo';
+ import { Autosaver, contentToHtml, loadSavedContent, shouldShowAutosaveNotice } from './autosave';
+ import { delay } from './utils';
+ import { Toast } from './toast';
++import { SoundFx } from './sound';
++import { LONG_IDLE_MS } from './pose';
+ 
+ /**
+  * このファイルの役割(ざっくり):
+@@ -47,6 +49,87 @@ const editor = new CaretmanEditor({
+ });
+ editor.init();
+ 
++// ---- 効果音 ----
++const sfx = new SoundFx();
++editor.onPose = (now, pose, cues) => sfx.update(now, pose, cues);
++const soundBtn = requireEl<HTMLButtonElement>('btn-sound');
++const demoBtn = requireEl<HTMLButtonElement>('btn-demo');
++const unlock = () => sfx.unlock();
++window.addEventListener('click', unlock, { capture: true });
++window.addEventListener('keydown', unlock, { capture: true });
++window.addEventListener('touchend', unlock, { capture: true });
++const testBtn = requireEl<HTMLButtonElement>('btn-test');
++const stateEl = requireEl<HTMLElement>('sound-state');
++testBtn.addEventListener('click', () => sfx.test());
++setInterval(() => {
++  stateEl.textContent = `音: ${sfx.stateLabel}`;
++}, 400);
++soundBtn.addEventListener('click', () => {
++  sfx.enabled = !sfx.enabled;
++  soundBtn.setAttribute('aria-pressed', String(sfx.enabled));
++  soundBtn.textContent = sfx.enabled ? '音 ON' : '音 OFF';
++});
++
++let demoRunning = false;
++demoBtn.addEventListener('click', async () => {
++  if (demoRunning) return;
++  demoRunning = true;
++  demoBtn.disabled = true;
++  sfx.unlock();
++  sfx.enabled = true;
++  soundBtn.textContent = '音 ON';
++  const step = (label: string) => (demoBtn.textContent = label);
++  try {
++    editor.demoClear();
++    await delay(700);
++    step('歩く');
++    for (const ch of Array.from('caretmanが歩くよ')) {
++      editor.demoType(ch);
++      await delay(130);
++    }
++    await delay(900);
++    step('文字を投げる');
++    for (let i = 0; i < 3; i++) {
++      editor.demoBackspace();
++      await delay(650);
++    }
++    await delay(300);
++    step('改行ジャンプ');
++    editor.demoEnter();
++    await delay(900);
++    for (const ch of Array.from('とんだ！')) {
++      editor.demoType(ch);
++      await delay(140);
++    }
++    await delay(800);
++    step('貼り付け');
++    editor.demoPaste('ここにペタッと貼り付け');
++    await delay(1100);
++    step('ホップ');
++    editor.demoMoveInLine(true);
++    await delay(800);
++    editor.demoMoveInLine(false);
++    await delay(900);
++    step('選択');
++    editor.demoSelectLine();
++    await delay(1300);
++    editor.demoCollapse();
++    await delay(600);
++    step('キャレットのフリ');
++    await delay(3600);
++    step('煽り(30秒後)');
++    editor.demoIdle(LONG_IDLE_MS);
++    await delay(4200);
++    step('座り込み(5分後)');
++    editor.demoIdle(LONG_IDLE_MS + 5 * 60 * 1000);
++    await delay(3200);
++  } finally {
++    step('音つきデモ');
++    demoBtn.disabled = false;
++    demoRunning = false;
++  }
++});
++
+ const autosaver = new Autosaver(() => editor.getPlainText());
+ // 初回デモが打ち込んでいる文字は保存しない(途中で閉じると、次に開いた時にデモの文が本文として残ってしまうため)
+ editor.setOnTextChanged(() => {
+diff --git a/src/pose.ts b/src/pose.ts
+index fbfb3f2..c417b8e 100644
+--- a/src/pose.ts
++++ b/src/pose.ts
+@@ -61,6 +61,19 @@ const neutral = {
+ const standKneeL: Point = lerpPoint(neutral.hip, neutral.legL, 0.5);
+ const standKneeR: Point = lerpPoint(neutral.hip, neutral.legR, 0.5);
+ 
++export interface SoundCues {
++  anticipateStart: number;
++  jumpStart: number;
++  braceStart: number;
++  throwStart: number;
++  throwDuration: number;
++  pasteStart: number;
++  pasteDuration: number;
++  hopStart: number;
++  moveTime: number;
++  jumping: boolean;
++}
++
+ export interface ComputePoseOptions {
+   /** キャレットの後ろに文字があるか(=文字の間にいるか) */
+   betweenChars: boolean;
+@@ -194,6 +207,28 @@ export class StickmanState {
+     this.hopStart = now;
+   }
+ 
++  /** 効果音用: 各アクションの開始時刻(変わったら新しく発火したと分かる) */
++  getSoundCues(): SoundCues {
++    return {
++      anticipateStart: this.anticipateStart,
++      jumpStart: this.jumpStart,
++      braceStart: this.braceStart,
++      throwStart: this.throwStart,
++      throwDuration: this.throwDuration,
++      pasteStart: this.pasteStart,
++      pasteDuration: this.pasteDuration,
++      hopStart: this.hopStart,
++      moveTime: this.lastMoveTime,
++      jumping: this.jumpPhase !== 'none',
++    };
++  }
++
++  /** デモ用: 最後の操作からidleMs経ったことにする */
++  debugSetIdle(now: number, idleMs: number): void {
++    this.lastKeyTime = now - idleMs;
++    this.lastMoveTime = -Infinity;
++  }
++
+   /** デバッグ用: 「5分経過」状態にremainingMsだけ早く到達させる */
+   debugFastForwardToGivenUp(now: number, remainingMs: number): void {
+     this.lastKeyTime = now - (LONG_IDLE_MS + GIVE_UP_MS) + remainingMs;
+diff --git a/src/style.css b/src/style.css
+index e88ec26..b11e287 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -275,3 +275,55 @@ body {
+   stroke-linecap: round;
+   stroke-linejoin: round;
+ }
++
++/* 効果音デモ用の操作バー(左上・PC/SP共通) */
++.sound-bar {
++  position: fixed;
++  top: max(16px, env(safe-area-inset-top));
++  left: 16px;
++  z-index: 1001;
++  display: flex;
++  gap: 8px;
++}
++.sb-btn {
++  appearance: none;
++  background: var(--bg);
++  border: 1px solid var(--ink);
++  color: var(--ink);
++  border-radius: 999px;
++  padding: 0 16px;
++  min-height: 44px;
++  font: inherit;
++  font-size: 15px;
++  cursor: pointer;
++}
++.sb-main {
++  background: var(--ink);
++  color: var(--bg);
++}
++.sb-btn:disabled {
++  opacity: 0.85;
++  cursor: default;
++}
++.sb-btn:focus-visible {
++  outline: 2px solid var(--ink);
++  outline-offset: 2px;
++}
++/* 上の操作バーと本文1行目が重ならないよう、本文の開始位置を下げる */
++.content {
++  padding-top: 96px !important;
++}
++.sound-bar { flex-wrap: wrap; align-items: center; right: 76px; }
++.sb-state { font-size: 13px; opacity: 0.75; }
++.content { padding-top: 120px !important; }
++
++/* 放り投げられた文字 */
++.thrown-char {
++  position: absolute;
++  z-index: 5;
++  pointer-events: none;
++  white-space: pre;
++  color: var(--ink);
++  will-change: transform, opacity;
++  transform-origin: 50% 60%;
++}

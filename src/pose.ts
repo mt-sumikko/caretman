@@ -26,6 +26,7 @@ export const JUMP_DURATION = 233; // editor.tsで次の行へ移動するアニ�
 const BRACE_DURATION = 147;
 const WALK_CYCLE_MS = 560; // 歩行の1周期(左右1歩ずつ)。常に一定で、進む速さは移動そのものの速さで表現する
 const THROW_DURATION_BASE = 380; // 溜め→振り抜き→余韻→戻り、の一連を見せられる長さ
+export const THROW_RELEASE_PROGRESS = 0.3; // 放り投げの進行度がここまでが「溜め」、ここから振り抜き。thrownText.tsの文字の飛び出しもこのタイミングに揃える
 const THROW_DURATION_MAX = 650;
 const THROW_DURATION_PER_CHAR = 12; // 削除した文字数が多いほど、放り投げの余韻を長くする
 const PASTE_DURATION_BASE = 220;
@@ -134,6 +135,10 @@ export class StickmanState {
 
   getJumpPhase(): JumpPhase {
     return this.jumpPhase;
+  }
+
+  getThrowDuration(): number {
+    return this.throwDuration;
   }
 
   isThrowActive(): boolean {
@@ -377,8 +382,8 @@ export class StickmanState {
       const p = throwProgress;
       const easeOut = (x: number): number => 1 - (1 - x) * (1 - x);
       // 構え全体の強さ(溜めで0→1、余韻の後に1→0)と、溜め→投げの切り替わり具合(0=溜め/1=振り抜き)
-      const powerT = p < 0.3 ? easeOut(p / 0.3) : p < 0.75 ? 1 : 1 - easeOut((p - 0.75) / 0.25);
-      const throwT = p < 0.3 ? 0 : p < 0.55 ? easeOut((p - 0.3) / 0.25) : 1;
+      const powerT = p < THROW_RELEASE_PROGRESS ? easeOut(p / THROW_RELEASE_PROGRESS) : p < 0.75 ? 1 : 1 - easeOut((p - 0.75) / 0.25);
+      const throwT = p < THROW_RELEASE_PROGRESS ? 0 : p < 0.55 ? easeOut((p - THROW_RELEASE_PROGRESS) / 0.25) : 1;
 
       // 胴: 溜めは前(左)に屈んで沈み、投げでは後ろ(右)へのけぞって伸び上がる
       hip.x += lerp(-2, 1, throwT) * powerT;
