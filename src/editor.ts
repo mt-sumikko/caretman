@@ -54,6 +54,7 @@ export class CaretmanEditor {
   private introDemoCancelled = false;
   private onTextChanged: (() => void) | null = null;
   private pendingDeleted: DeletedText | null = null; // 消える直前に控えた文字(消えたあとの投げ演出用)
+  private pendingWhitespaceOnly = false; // 消えるのが空白だけ(飛ばすものがない)なら、投げモーションも出さない
 
   constructor(els: CaretmanEditorElements) {
     this.editor = els.editor;
@@ -334,7 +335,13 @@ export class CaretmanEditor {
     const r = document.createRange();
     r.setStart(node, caret.startOffset - back);
     r.setEnd(node, caret.startOffset);
-    this.pendingDeleted = measureDeleted(r);
+    this.captureDeleted(r);
+  }
+
+  private captureDeleted(range: Range): void {
+    const text = range.toString();
+    this.pendingWhitespaceOnly = text !== '' && text.trim() === '';
+    this.pendingDeleted = measureDeleted(range);
   }
 
   private hasCharAfterCaret(): boolean {
@@ -434,13 +441,14 @@ export class CaretmanEditor {
     this.editor.addEventListener('beforeinput', (e) => {
       const ev = e as InputEvent;
       this.pendingDeleted = null;
+      this.pendingWhitespaceOnly = false;
       if (!ev.inputType?.startsWith('delete') || ev.isComposing) return;
       const target = ev.getTargetRanges?.()[0];
       if (target && !target.collapsed) {
         const r = document.createRange();
         r.setStart(target.startContainer, target.startOffset);
         r.setEnd(target.endContainer, target.endOffset);
-        this.pendingDeleted = measureDeleted(r);
+        this.captureDeleted(r);
       } else {
         this.captureCharBeforeCaret();
       }
@@ -464,13 +472,14 @@ export class CaretmanEditor {
       const isDeleteType =
         (inputEvent.inputType?.startsWith('delete') && !isCompositionInput) ||
         inputEvent.inputType?.startsWith('history');
-      if (isDeleteType && newLength < this.lastTextLength) {
+      if (isDeleteType && newLength < this.lastTextLength && !this.pendingWhitespaceOnly) {
         this.state.triggerThrow(performance.now(), this.lastTextLength - newLength);
         if (this.pendingDeleted) {
           spawnThrownText(this.pendingDeleted, this.state.getThrowDuration(), this.wrap, this.editor);
         }
       }
       this.pendingDeleted = null;
+      this.pendingWhitespaceOnly = false;
       this.lastTextLength = newLength;
       this.updatePlaceholder();
       this.updateFigurePosition();
