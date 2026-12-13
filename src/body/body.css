@@ -88,6 +88,10 @@ button.small {
 .stage.video-hidden video {
   opacity: 0; /* 骨格だけ見せる */
 }
+.mode {
+  font-size: 13px;
+  margin: 0 0 10px;
+}
 .stage .small {
   position: absolute;
   right: 6px;
@@ -132,6 +136,9 @@ button.small {
   display: flex;
   gap: 8px;
   margin: 10px 0;
+}
+.dev-log .rejected {
+  opacity: 0.6;
 }
 .dev-log {
   font-size: 12px;

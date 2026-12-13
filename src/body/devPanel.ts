@@ -1,12 +1,12 @@
-import { CONFIG_FIELDS, DEFAULT_CONFIG, saveConfig, type DetectorConfig } from './detectorConfig';
-import type { FrameInput, FrameResult, Side, ThrowEvent } from './throwDetector';
+import { CONFIG_FIELDS, DEFAULTS, saveConfig, type DetectorConfig, type Mode } from './detectorConfig';
+import type { FrameInput, FrameResult, RejectedSwing, Side, ThrowEvent } from './throwDetector';
 
 /**
  * しきい値調整用の開発UI。
- * - 左右の手首の速さを、しきい値の線つきでリアルタイムのグラフにする
+ * - 左右の追跡点(手のひら or 手首)の速さを、しきい値の線つきでリアルタイムのグラフにする
  * - スライダーでしきい値を動かす(動かした値は localStorage に保存)
  * - 投げを検出するとログに追記し、グラフ枠をフラッシュ
- * - 「直近5秒を保存」で、その間の手首・肩の座標を JSON で書き出す(録画データでの再現・調整用)
+ * - 「直近5秒を保存」で、その間の座標を JSON で書き出す(録画データでの再現・調整用)
  */
 
 const GRAPH_SECONDS = 4;
@@ -28,13 +28,15 @@ export class DevPanel {
   private recorded: FrameInput[] = [];
   private flashTimer = 0;
   private config: DetectorConfig;
+  private mode: Mode;
 
   /** onChange: スライダーを動かすたびに呼ぶ(検出器に新しい値を渡す) */
-  constructor(root: HTMLElement, config: DetectorConfig, onChange: (c: DetectorConfig) => void) {
+  constructor(root: HTMLElement, mode: Mode, config: DetectorConfig, onChange: (c: DetectorConfig) => void) {
+    this.mode = mode;
     this.config = config;
     root.innerHTML = `
-      <canvas class="dev-graph" width="480" height="140" aria-label="手首の速さのグラフ"></canvas>
-      <div class="dev-legend"><span style="color:${SIDE_COLOR.left}">━ 左手首</span> <span style="color:${SIDE_COLOR.right}">━ 右手首</span> <span>┄ しきい値 / 振り終わり</span></div>
+      <canvas class="dev-graph" width="480" height="140" aria-label="速さのグラフ"></canvas>
+      <div class="dev-legend"><span style="color:${SIDE_COLOR.left}">━ 人物の左</span> <span style="color:${SIDE_COLOR.right}">━ 人物の右</span> <span>┄ しきい値 / 振り終わり</span></div>
       <div class="dev-sliders"></div>
       <div class="dev-actions">
         <button type="button" data-act="reset">初期値に戻す</button>
@@ -55,7 +57,7 @@ export class DevPanel {
       input.addEventListener('input', () => {
         this.config[f.key] = Number(input.value);
         out.textContent = input.value;
-        saveConfig(this.config);
+        saveConfig(this.mode, this.config);
         onChange(this.config);
       });
       sliders.append(row);
@@ -70,8 +72,8 @@ export class DevPanel {
     sync();
 
     root.querySelector('[data-act="reset"]')!.addEventListener('click', () => {
-      Object.assign(this.config, DEFAULT_CONFIG);
-      saveConfig(this.config);
+      Object.assign(this.config, DEFAULTS[this.mode]);
+      saveConfig(this.mode, this.config);
       onChange(this.config);
       sync();
     });
@@ -94,13 +96,26 @@ export class DevPanel {
   logEvent(ev: ThrowEvent): void {
     const li = document.createElement('li');
     const time = new Date().toLocaleTimeString('ja-JP', { hour12: false });
-    li.textContent = `${time} ${SIDE_LABEL[ev.side]}手 ピーク ${ev.peakSpeed.toFixed(1)} / 強さ ${ev.strength.toFixed(2)}`;
-    this.log.prepend(li);
-    while (this.log.children.length > 30) this.log.lastElementChild?.remove();
+    li.textContent = `${time} ✓ ${SIDE_LABEL[ev.side]} ピーク ${ev.peakSpeed.toFixed(1)} / 強さ ${ev.strength.toFixed(2)} / 向き ${ev.directionCos.toFixed(2)}`;
+    this.addLog(li);
 
     this.graph.classList.add('flash');
     window.clearTimeout(this.flashTimer);
     this.flashTimer = window.setTimeout(() => this.graph.classList.remove('flash'), 250);
+  }
+
+  /** 速さは足りたが、向きで見送った振り。「反応しない」の理由が分かるように出す */
+  logRejected(r: RejectedSwing): void {
+    const li = document.createElement('li');
+    li.className = 'rejected';
+    const time = new Date().toLocaleTimeString('ja-JP', { hour12: false });
+    li.textContent = `${time} ✗ ${SIDE_LABEL[r.side]} ピーク ${r.peakSpeed.toFixed(1)} / 向き ${r.directionCos.toFixed(2)} (向きが合わず見送り)`;
+    this.addLog(li);
+  }
+
+  private addLog(li: HTMLElement): void {
+    this.log.prepend(li);
+    while (this.log.children.length > 30) this.log.lastElementChild?.remove();
   }
 
   private drawGraph(now: number): void {
@@ -145,6 +160,7 @@ export class DevPanel {
     const t0 = this.recorded[0].t;
     const data = {
       note: '座標は画像のピクセル。tは先頭を0にしたms',
+      mode: this.mode,
       config: this.config,
       frames: this.recorded.map((f) => ({ ...f, t: Math.round(f.t - t0) })),
     };

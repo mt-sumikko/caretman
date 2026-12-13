@@ -1,17 +1,25 @@
 import './body.css';
 import { Camera, type CameraState } from './camera';
-import { loadConfig } from './detectorConfig';
+import { loadConfig, loadMode, saveMode, type Mode } from './detectorConfig';
 import { DevPanel } from './devPanel';
-import { LM, PoseTracker, toFrameInput } from './poseTracker';
+import { HandTracker } from './handTracker';
+import { PoseTracker } from './poseTracker';
 import { ThrowDetector } from './throwDetector';
+import type { Overlay, Tracker } from './tracker';
 
 /**
  * body+ の「検出だけ」ページ(/body/)。
- * カメラ映像 → 姿勢推定 → 腕の振り抜き検出 → 開発用UI、をつなぐ。エディタとはまだつないでいない。
+ * カメラ映像 → 手/姿勢の検出 → 振り抜き検出 → 開発用UI、をつなぐ。エディタとはまだつないでいない。
  * 映像はこのページの中で処理するだけで、保存も送信もしない。
+ *
+ * モード: hand(座ったまま手を払う) / pose(立って腕を振る)。URLの ?mode=hand|pose か、画面のセレクトで切り替える。
  */
 
-const NO_PERSON_MS = 1000; // これだけ人が映らなければ「映っていません」と表示する
+const NO_PERSON_MS = 1000; // これだけ人(手)が映らなければ「映っていません」と表示する
+const MODE_LABEL: Record<Mode, { found: string; missing: string }> = {
+  hand: { found: '手', missing: '手が映っていません。キーボードの上あたりで、画面の前に手を出してみてください' },
+  pose: { found: '人', missing: '人が映っていません。上半身がカメラに入る位置に立ってください' },
+};
 
 function el<T extends Element>(id: string): T {
   const e = document.getElementById(id);
@@ -20,18 +28,26 @@ function el<T extends Element>(id: string): T {
 }
 
 const video = el<HTMLVideoElement>('video');
-const overlay = el<HTMLCanvasElement>('overlay');
+const overlayCanvas = el<HTMLCanvasElement>('overlay');
 const stage = el<HTMLElement>('stage');
 const status = el<HTMLElement>('status');
 const startBtn = el<HTMLButtonElement>('start');
 const intro = el<HTMLElement>('intro');
 const hideBtn = el<HTMLButtonElement>('toggle-video');
+const modeSelect = el<HTMLSelectElement>('mode');
 
-const config = loadConfig();
+const mode = loadMode();
+modeSelect.value = mode;
+modeSelect.addEventListener('change', () => {
+  saveMode(modeSelect.value as Mode);
+  location.href = `${location.pathname}`; // 切り替えは再読み込みで(カメラの許可は覚えているので、押し直すだけ)
+});
+
+const config = loadConfig(mode);
 const detector = new ThrowDetector(config);
-const panel = new DevPanel(el('dev'), config, (c) => (detector.config = c));
+const panel = new DevPanel(el('dev'), mode, config, (c) => (detector.config = c));
 
-let tracker: PoseTracker | null = null;
+let tracker: Tracker | null = null;
 let running = false;
 
 function setStatus(text: string, kind: 'ok' | 'warn' | 'error' = 'ok'): void {
@@ -54,12 +70,12 @@ startBtn.addEventListener('click', async () => {
   startBtn.disabled = true;
   await camera.start();
   if (camera.state !== 'ready') return;
-  setStatus('姿勢推定を読み込み中…', 'warn');
+  setStatus('読み込み中…', 'warn');
   try {
-    tracker ??= await PoseTracker.create();
+    tracker ??= mode === 'hand' ? await HandTracker.create() : await PoseTracker.create();
   } catch (e) {
     console.error(e);
-    setStatus('姿勢推定の読み込みに失敗しました', 'error');
+    setStatus('モデルの読み込みに失敗しました', 'error');
     return;
   }
   if (!running) {
@@ -74,7 +90,7 @@ hideBtn.addEventListener('click', () => {
 });
 
 let lastVideoTime = -1;
-let lastPersonT = performance.now();
+let lastFoundT = performance.now();
 let fpsFrames = 0;
 let fpsT = performance.now();
 let fps = 0;
@@ -86,10 +102,7 @@ function loop(): void {
   lastVideoTime = video.currentTime;
 
   const now = performance.now();
-  const w = video.videoWidth;
-  const h = video.videoHeight;
-  const lm = tracker.detect(video, now);
-  const input = toFrameInput(lm, w, h, now);
+  const { input, found, overlay } = tracker.track(video, now);
   const result = detector.update(input);
   panel.pushFrame(input, result);
   if (result.event) {
@@ -97,7 +110,8 @@ function loop(): void {
     stage.classList.add('thrown');
     window.setTimeout(() => stage.classList.remove('thrown'), 250);
   }
-  drawSkeleton(lm, w, h);
+  if (result.rejected) panel.logRejected(result.rejected);
+  drawOverlay(overlay, video.videoWidth, video.videoHeight);
 
   fpsFrames++;
   if (now - fpsT >= 1000) {
@@ -105,33 +119,29 @@ function loop(): void {
     fpsFrames = 0;
     fpsT = now;
   }
-  if (lm) lastPersonT = now;
-  if (now - lastPersonT > NO_PERSON_MS) setStatus('人が映っていません。上半身がカメラに入る位置に立ってください', 'warn');
+  if (found) lastFoundT = now;
+  if (now - lastFoundT > NO_PERSON_MS) setStatus(MODE_LABEL[mode].missing, 'warn');
   else setStatus(`検出中 (${fps}fps / ${tracker.delegate})`);
 }
 
-/** 肩・肘・手首だけの骨格を映像に重ねる(映像と同じく左右反転して見せるのはCSS側) */
-function drawSkeleton(lm: ReturnType<PoseTracker['detect']>, w: number, h: number): void {
-  if (overlay.width !== w) overlay.width = w;
-  if (overlay.height !== h) overlay.height = h;
-  const ctx = overlay.getContext('2d')!;
+/** 骨格を映像に重ねる(映像と同じく左右反転して見せるのはCSS側) */
+function drawOverlay(o: Overlay, w: number, h: number): void {
+  if (overlayCanvas.width !== w) overlayCanvas.width = w;
+  if (overlayCanvas.height !== h) overlayCanvas.height = h;
+  const ctx = overlayCanvas.getContext('2d')!;
   ctx.clearRect(0, 0, w, h);
-  if (!lm) return;
-  const chains = [
-    [LM.leftWrist, LM.leftElbow, LM.leftShoulder, LM.rightShoulder, LM.rightElbow, LM.rightWrist],
-  ];
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 3;
   ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-  for (const chain of chains) {
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  for (const line of o.lines) {
     ctx.beginPath();
-    chain.forEach((i, k) => (k ? ctx.lineTo(lm[i].x * w, lm[i].y * h) : ctx.moveTo(lm[i].x * w, lm[i].y * h)));
+    line.forEach((p, k) => (k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
     ctx.stroke();
   }
-  for (const [i, color] of [[LM.leftWrist, '#2a7de1'], [LM.rightWrist, '#e1572a']] as const) {
-    ctx.fillStyle = color;
+  for (const d of o.dots) {
+    ctx.fillStyle = d.color;
     ctx.beginPath();
-    ctx.arc(lm[i].x * w, lm[i].y * h, 9, 0, Math.PI * 2);
+    ctx.arc(d.p.x, d.p.y, 9, 0, Math.PI * 2);
     ctx.fill();
   }
 }

@@ -12,9 +12,18 @@
     <main class="page">
       <h1>全身で書く — 投げ検出テスト</h1>
 
+      <p class="mode">
+        <label>検出モード:
+          <select id="mode">
+            <option value="hand">手(座ったまま、画面の右上へ手を払う)</option>
+            <option value="pose">体(立って、腕を振る)</option>
+          </select>
+        </label>
+      </p>
+
       <section id="intro" class="intro">
         <p>
-          腕を振って「投げた」を検出するために、カメラを使います。映像はこのパソコンの中で処理するだけで、保存も送信もしません。
+          手や腕の「投げる」動きを検出するために、カメラを使います。映像はこのパソコンの中で処理するだけで、保存も送信もしません。
         </p>
         <button id="start" type="button">カメラを使う</button>
       </section>
