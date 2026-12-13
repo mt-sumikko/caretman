@@ -43,6 +43,8 @@ export interface ThrowEvent {
   strength: number;
   /** 振りの向きと「画面の右上」の近さ(cos)。1に近いほど右上 */
   directionCos: number;
+  /** 画面で見えている向き(↗など)。「右上に払ったのに↙と出る」ような食い違いを見つけるため */
+  arrow: string;
   t: number;
 }
 
@@ -51,6 +53,11 @@ export interface RejectedSwing {
   side: Side;
   peakSpeed: number;
   directionCos: number;
+  arrow: string;
+  /** 見送った理由 */
+  reason: 'direction' | 'short' | 'long';
+  /** 振りの長さ(ms) */
+  durationMs: number;
 }
 
 /** 開発用UIのグラフ・表示のための、フレームごとの状態 */
@@ -71,6 +78,8 @@ interface ArmState {
   startPos: Point | null;
   peakPos: Point | null;
   peak: number;
+  /** 直前フレームの移動量(向きの反転=往復の折り返しを見つけるため) */
+  prevMove: Point | null;
 }
 
 const newArm = (): ArmState => ({
@@ -81,12 +90,15 @@ const newArm = (): ArmState => ({
   startPos: null,
   peakPos: null,
   peak: 0,
+  prevMove: null,
 });
 
 /** しきい値のこの割合まで速さが落ちたら「振りが終わった」とみなす(チャタリング防止のヒステリシス) */
 const RELEASE_RATIO = 0.6;
 /** これより長く続く「振り」は投げではない(ゆっくり大きく動かしているだけ) */
 const MAX_SWING_MS = 600;
+/** 折り返しの判定に使う、1フレームの最小の移動量(基準長に対する割合)。これ未満は手ぶれとして無視する */
+const MIN_TURN_MOVE = 0.1;
 /** フレーム間隔がこれを超えたら、間が空きすぎて速さが信用できないので捨てる */
 const MAX_GAP_MS = 150;
 
@@ -100,6 +112,16 @@ export function directionCos(from: Point, to: Point): number {
   const len = Math.hypot(dx, dy);
   if (len === 0) return 0;
   return (dx + dy) / (len * Math.SQRT2);
+}
+
+const ARROWS = ['→', '↗', '↑', '↖', '←', '↙', '↓', '↘'];
+/** 画面(鏡像)で見て、from→to がどちら向きか。directionCos と同じ座標の約束 */
+export function arrowOf(from: Point, to: Point): string {
+  const dx = -(to.x - from.x);
+  const dy = -(to.y - from.y);
+  if (dx === 0 && dy === 0) return '・';
+  const deg = (Math.atan2(dy, dx) * 180) / Math.PI; // 0=右, 90=上
+  return ARROWS[Math.round(((deg + 360) % 360) / 45) % 8];
 }
 
 export class ThrowDetector {
@@ -137,9 +159,10 @@ export class ThrowDetector {
 
       const before = arm.prev;
       const dt = f.t - arm.prevT;
+      let move: Point | null = null;
       if (before && dt > 0 && dt <= MAX_GAP_MS) {
-        const dist = Math.hypot(s.pos.x - before.x, s.pos.y - before.y);
-        const raw = dist / s.scale / (dt / 1000);
+        move = { x: s.pos.x - before.x, y: s.pos.y - before.y };
+        const raw = Math.hypot(move.x, move.y) / s.scale / (dt / 1000);
         arm.speed = arm.speed + (raw - arm.speed) * c.smoothing;
       } else {
         arm.speed = 0;
@@ -150,6 +173,17 @@ export class ThrowDetector {
       arm.prevT = f.t;
       result.speed[side] = arm.speed;
 
+      // 往復(払って、戻す)の折り返し: 動く向きが逆になったら、そこで1回の振りを区切る。
+      // 区切らないと、往路と復路が1つの長い振りにつながって、向きの判定が崩れるため
+      const turned =
+        arm.swingStart !== null &&
+        move !== null &&
+        arm.prevMove !== null &&
+        Math.hypot(move.x, move.y) >= s.scale * MIN_TURN_MOVE &&
+        Math.hypot(arm.prevMove.x, arm.prevMove.y) >= s.scale * MIN_TURN_MOVE &&
+        move.x * arm.prevMove.x + move.y * arm.prevMove.y < 0;
+      arm.prevMove = move;
+
       if (arm.swingStart === null) {
         if (arm.speed >= c.speedThreshold) {
           arm.swingStart = f.t;
@@ -158,28 +192,40 @@ export class ThrowDetector {
           arm.peakPos = s.pos;
         }
       } else {
-        if (arm.speed > arm.peak) {
+        if (arm.speed > arm.peak && !turned) {
           arm.peak = arm.speed;
           arm.peakPos = s.pos;
         }
         const dur = f.t - arm.swingStart;
-        if (dur > MAX_SWING_MS) {
-          // 長すぎる振りは無効。速さが落ち着くまで次の振りも数えない
-          if (arm.speed < c.speedThreshold * RELEASE_RATIO) arm.swingStart = null;
+        const settled = arm.speed < c.speedThreshold * RELEASE_RATIO;
+        if (dur > MAX_SWING_MS && !settled) {
+          // 長すぎる振りは投げではない。速さが落ち着くまで待つ
           arm.peak = 0;
-        } else if (arm.speed < c.speedThreshold * RELEASE_RATIO) {
-          if (dur >= c.minSwingMs && f.t - this.lastEventT >= c.cooldownMs && arm.startPos && arm.peakPos) {
+        } else if (settled || turned) {
+          if (arm.startPos && arm.peakPos) {
             const cos = directionCos(arm.startPos, arm.peakPos);
-            if (cos >= c.minDirectionCos) {
+            const arrow = arrowOf(arm.startPos, arm.peakPos);
+            const rej = (reason: RejectedSwing['reason']): RejectedSwing => ({
+              side, peakSpeed: arm.peak, directionCos: cos, arrow, reason, durationMs: dur,
+            });
+            if (dur > MAX_SWING_MS) result.rejected = rej('long');
+            else if (dur < c.minSwingMs) result.rejected = rej('short');
+            else if (cos < c.minDirectionCos) result.rejected = rej('direction');
+            else if (f.t - this.lastEventT >= c.cooldownMs) {
               this.lastEventT = f.t;
               const strength = Math.min(1, Math.max(0, (arm.peak / c.speedThreshold - 1) / 2));
-              result.event = { side, peakSpeed: arm.peak, strength, directionCos: cos, t: f.t };
-            } else {
-              result.rejected = { side, peakSpeed: arm.peak, directionCos: cos };
+              result.event = { side, peakSpeed: arm.peak, strength, directionCos: cos, arrow, t: f.t };
             }
           }
           arm.swingStart = null;
           arm.peak = 0;
+          // 折り返しの直後に、戻しの振りがもう始まっていれば、その場で次の振りとして数え始める
+          if (turned && arm.speed >= c.speedThreshold) {
+            arm.swingStart = f.t;
+            arm.startPos = before ?? s.pos;
+            arm.peak = arm.speed;
+            arm.peakPos = s.pos;
+          }
         }
       }
       result.swinging[side] = arm.swingStart !== null;

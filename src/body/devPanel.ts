@@ -96,7 +96,7 @@ export class DevPanel {
   logEvent(ev: ThrowEvent): void {
     const li = document.createElement('li');
     const time = new Date().toLocaleTimeString('ja-JP', { hour12: false });
-    li.textContent = `${time} ✓ ${SIDE_LABEL[ev.side]} ピーク ${ev.peakSpeed.toFixed(1)} / 強さ ${ev.strength.toFixed(2)} / 向き ${ev.directionCos.toFixed(2)}`;
+    li.textContent = `${time} ✓ ${SIDE_LABEL[ev.side]} ピーク ${ev.peakSpeed.toFixed(1)} / 強さ ${ev.strength.toFixed(2)} / 向き ${ev.arrow} ${ev.directionCos.toFixed(2)}`;
     this.addLog(li);
 
     this.graph.classList.add('flash');
@@ -109,7 +109,8 @@ export class DevPanel {
     const li = document.createElement('li');
     li.className = 'rejected';
     const time = new Date().toLocaleTimeString('ja-JP', { hour12: false });
-    li.textContent = `${time} ✗ ${SIDE_LABEL[r.side]} ピーク ${r.peakSpeed.toFixed(1)} / 向き ${r.directionCos.toFixed(2)} (向きが合わず見送り)`;
+    const why = { direction: '向きが合わず', short: '振りが短すぎて', long: '振りが長すぎて' }[r.reason];
+    li.textContent = `${time} ✗ ${SIDE_LABEL[r.side]} ピーク ${r.peakSpeed.toFixed(1)} / 向き ${r.arrow} ${r.directionCos.toFixed(2)} / ${Math.round(r.durationMs)}ms (${why}見送り)`;
     this.addLog(li);
   }
 
