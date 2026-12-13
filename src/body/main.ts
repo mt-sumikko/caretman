@@ -4,7 +4,7 @@ import { loadConfig, loadMode, saveMode, type Mode } from './detectorConfig';
 import { DevPanel } from './devPanel';
 import { HandTracker } from './handTracker';
 import { PoseTracker } from './poseTracker';
-import { ThrowDetector } from './throwDetector';
+import { ThrowDetector, type Point, type Side } from './throwDetector';
 import type { Overlay, Tracker } from './tracker';
 
 /**
@@ -89,6 +89,11 @@ hideBtn.addEventListener('click', () => {
   hideBtn.textContent = hidden ? '映像を出す' : '映像を隠す';
 });
 
+const TRAIL_MS = 600;
+const STROKE_MS = 1500;
+const trails: Record<Side, { t: number; p: Point }[]> = { left: [], right: [] };
+const strokes: { t: number; from: Point; to: Point; ok: boolean }[] = [];
+
 let lastVideoTime = -1;
 let lastFoundT = performance.now();
 let fpsFrames = 0;
@@ -111,7 +116,16 @@ function loop(): void {
     window.setTimeout(() => stage.classList.remove('thrown'), 250);
   }
   if (result.rejected) panel.logRejected(result.rejected);
-  drawOverlay(overlay, video.videoWidth, video.videoHeight);
+  // 追跡点の軌跡と、判定した振りの矢印を映像に重ねる(検出した動きを目で確かめるため)
+  for (const side of ['left', 'right'] as const) {
+    const tr = input[side];
+    if (tr) trails[side].push({ t: now, p: tr.pos });
+    while (trails[side].length && trails[side][0].t < now - TRAIL_MS) trails[side].shift();
+  }
+  const judged = result.event ?? result.rejected;
+  if (judged) strokes.push({ t: now, from: judged.from, to: judged.to, ok: result.event !== null });
+  while (strokes.length && strokes[0].t < now - STROKE_MS) strokes.shift();
+  drawOverlay(overlay, video.videoWidth, video.videoHeight, now);
 
   fpsFrames++;
   if (now - fpsT >= 1000) {
@@ -125,7 +139,7 @@ function loop(): void {
 }
 
 /** 骨格を映像に重ねる(映像と同じく左右反転して見せるのはCSS側) */
-function drawOverlay(o: Overlay, w: number, h: number): void {
+function drawOverlay(o: Overlay, w: number, h: number, now: number): void {
   if (overlayCanvas.width !== w) overlayCanvas.width = w;
   if (overlayCanvas.height !== h) overlayCanvas.height = h;
   const ctx = overlayCanvas.getContext('2d')!;
@@ -137,6 +151,31 @@ function drawOverlay(o: Overlay, w: number, h: number): void {
     ctx.beginPath();
     line.forEach((p, k) => (k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
     ctx.stroke();
+  }
+  // 軌跡(新しいほど濃く)
+  ctx.lineWidth = 4;
+  for (const side of ['left', 'right'] as const) {
+    const tr = trails[side];
+    for (let i = 1; i < tr.length; i++) {
+      ctx.strokeStyle = `rgba(255, 220, 0, ${1 - (now - tr[i].t) / TRAIL_MS})`;
+      ctx.beginPath();
+      ctx.moveTo(tr[i - 1].p.x, tr[i - 1].p.y);
+      ctx.lineTo(tr[i].p.x, tr[i].p.y);
+      ctx.stroke();
+    }
+  }
+  // 判定した振り: 緑=検出(✓) / 赤=見送り(✗)。始点から、ピーク速度の点へ
+  for (const s of strokes) {
+    ctx.strokeStyle = s.ok ? '#3ac26a' : '#ff4d4d';
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(s.from.x, s.from.y);
+    ctx.lineTo(s.to.x, s.to.y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(s.to.x, s.to.y, 8, 0, Math.PI * 2); // 丸が終点(矢じりの代わり)
+    ctx.fill();
   }
   for (const d of o.dots) {
     ctx.fillStyle = d.color;

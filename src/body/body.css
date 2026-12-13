@@ -92,6 +92,16 @@ button.small {
   font-size: 13px;
   margin: 0 0 10px;
 }
+.stage .ref {
+  position: absolute;
+  left: 8px;
+  top: 6px;
+  font-size: 12px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.5);
+  padding: 2px 8px;
+  border-radius: 6px;
+}
 .stage .small {
   position: absolute;
   right: 6px;

@@ -45,6 +45,9 @@ export interface ThrowEvent {
   directionCos: number;
   /** 画面で見えている向き(↗など)。「右上に払ったのに↙と出る」ような食い違いを見つけるため */
   arrow: string;
+  /** 振りの始点と、ピーク速度の点(カメラ座標)。映像に重ねて、検出した動きを目で確かめるために使う */
+  from: Point;
+  to: Point;
   t: number;
 }
 
@@ -54,6 +57,8 @@ export interface RejectedSwing {
   peakSpeed: number;
   directionCos: number;
   arrow: string;
+  from: Point;
+  to: Point;
   /** 見送った理由 */
   reason: 'direction' | 'short' | 'long';
   /** 振りの長さ(ms) */
@@ -206,7 +211,7 @@ export class ThrowDetector {
             const cos = directionCos(arm.startPos, arm.peakPos);
             const arrow = arrowOf(arm.startPos, arm.peakPos);
             const rej = (reason: RejectedSwing['reason']): RejectedSwing => ({
-              side, peakSpeed: arm.peak, directionCos: cos, arrow, reason, durationMs: dur,
+              side, peakSpeed: arm.peak, directionCos: cos, arrow, from: arm.startPos!, to: arm.peakPos!, reason, durationMs: dur,
             });
             if (dur > MAX_SWING_MS) result.rejected = rej('long');
             else if (dur < c.minSwingMs) result.rejected = rej('short');
@@ -214,7 +219,7 @@ export class ThrowDetector {
             else if (f.t - this.lastEventT >= c.cooldownMs) {
               this.lastEventT = f.t;
               const strength = Math.min(1, Math.max(0, (arm.peak / c.speedThreshold - 1) / 2));
-              result.event = { side, peakSpeed: arm.peak, strength, directionCos: cos, arrow, t: f.t };
+              result.event = { side, peakSpeed: arm.peak, strength, directionCos: cos, arrow, from: arm.startPos, to: arm.peakPos, t: f.t };
             }
           }
           arm.swingStart = null;
