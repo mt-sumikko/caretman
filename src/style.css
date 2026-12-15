@@ -45,7 +45,9 @@ body {
   right: 0;
   z-index: 1000;
   display: flex;
-  align-items: center;
+  /* 高さを揃える。アイコンだけの音ボタンは、文字の行の高さがある「ダウンロード」より低くなってしまうため、
+     centerだとそれぞれの高さのまま中央に置かれて、上下の端が揃わない */
+  align-items: stretch;
   justify-content: flex-end;
   gap: 8px;
   padding: 24px;
