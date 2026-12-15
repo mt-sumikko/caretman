@@ -38,7 +38,7 @@ export class ImuPanel {
   private config: ImuConfig;
   private flashTimer = 0;
 
-  /** onChange: スライダーを動かすたびに / onSimulate: 疑似投げボタン・スペースキー */
+  /** onChange: スライダーを動かすたびに / onSimulate: 疑似投げボタン・Ctrl+Enter */
   constructor(root: HTMLElement, config: ImuConfig, onChange: (c: ImuConfig) => void, onSimulate: () => void) {
     this.config = config;
     root.innerHTML = `
@@ -47,7 +47,7 @@ export class ImuPanel {
       <div class="dev-sliders"></div>
       <div class="dev-actions">
         <button type="button" data-act="reset">初期値に戻す</button>
-        <button type="button" data-act="sim">疑似投げ(スペースキー)</button>
+        <button type="button" data-act="sim">疑似投げ(Ctrl+Enter)</button>
       </div>
       <ol class="dev-log" aria-live="polite"></ol>`;
     this.graph = root.querySelector('.dev-graph')!;
@@ -87,7 +87,8 @@ export class ImuPanel {
     });
     root.querySelector('[data-act="sim"]')!.addEventListener('click', onSimulate);
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Space' && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLInputElement)) {
+      // スペースキーは文字入力に使うので、Ctrl(Mac はCmd)+Enter にしている
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         onSimulate();
       }
@@ -106,10 +107,10 @@ export class ImuPanel {
     this.rate.textContent = hz === null ? '' : `受信 ${hz}Hz`;
   }
 
-  logEvent(ev: ThrowEvent, simulated = false): void {
+  logEvent(ev: ThrowEvent, simulated = false, note = ''): void {
     const li = document.createElement('li');
     const time = new Date().toLocaleTimeString('ja-JP', { hour12: false });
-    li.textContent = `${time} ✓ ${simulated ? '(疑似) ' : ''}ピーク ${ev.peakG.toFixed(1)}G / 強さ ${ev.strength.toFixed(2)}`;
+    li.textContent = `${time} ✓ ${simulated ? '(疑似) ' : ''}ピーク ${ev.peakG.toFixed(1)}G / 強さ ${ev.strength.toFixed(2)}${note ? ` ${note}` : ''}`;
     this.log.prepend(li);
     while (this.log.children.length > 30) this.log.lastElementChild?.remove();
     this.graph.classList.add('flash');

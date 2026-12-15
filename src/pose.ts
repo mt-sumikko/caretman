@@ -26,6 +26,8 @@ export const JUMP_DURATION = 233; // editor.tsで次の行へ移動するアニ�
 const BRACE_DURATION = 147;
 const WALK_CYCLE_MS = 560; // 歩行の1周期(左右1歩ずつ)。常に一定で、進む速さは移動そのものの速さで表現する
 const THROW_DURATION_BASE = 380; // 溜め→振り抜き→余韻→戻り、の一連を見せられる長さ
+/** 構えて待っている間(body+)は、溜めの手前(掴みきった姿勢)でこの進行度のまま止まる */
+export const HOLD_PROGRESS = 0.29;
 export const THROW_RELEASE_PROGRESS = 0.3; // 放り投げの進行度がここまでが「溜め」、ここから振り抜き。thrownText.tsの文字の飛び出しもこのタイミングに揃える
 const THROW_DURATION_MAX = 650;
 const THROW_DURATION_PER_CHAR = 12; // 削除した文字数が多いほど、放り投げの余韻を長くする
@@ -100,6 +102,9 @@ export class StickmanState {
   private throwLineJump = false; // 投げ中に行またぎが起きた場合、フルジャンプの代わりに小さい跳ねを重ねる簡易版にする
   private throwStart = 0;
   private throwDuration = THROW_DURATION_BASE;
+  // 構え待ち(body+): 文字を掴んだまま、投げる合図を待っている。throwStartは触らない(効果音が「投げた」と誤解しないため)
+  private holdActive = false;
+  private holdStart = 0;
   private pasteActive = false;
   private pasteLineJump = false; // 貼り付けで行をまたいだ場合、フルジャンプの代わりに小さい跳ねを重ねる(放り投げと同じ)
   private pasteStart = 0;
@@ -179,13 +184,31 @@ export class StickmanState {
   }
 
   /** deletedLengthが大きいほど、放り投げの余韻(継続時間)を長くする */
-  triggerThrow(now: number, deletedLength = 1): void {
+  triggerThrow(now: number, deletedLength = 1, fromHold = false): void {
+    this.holdActive = false;
     this.throwActive = true;
-    this.throwStart = now;
     this.throwDuration = Math.min(
       THROW_DURATION_MAX,
       THROW_DURATION_BASE + Math.max(0, deletedLength - 1) * THROW_DURATION_PER_CHAR,
     );
+    // 構えから投げる時は、溜めをもう済ませているので、振り抜きの瞬間から始める(ポーズが途切れない)
+    this.throwStart = fromHold ? now - this.throwDuration * THROW_RELEASE_PROGRESS : now;
+  }
+
+  /** 文字を掴んで構える(投げる合図があるまで、そのまま待つ) */
+  beginHold(now: number): void {
+    this.holdActive = true;
+    this.holdStart = now;
+    this.throwActive = false;
+  }
+
+  /** 構えをやめる(投げずに戻る) */
+  endHold(): void {
+    this.holdActive = false;
+  }
+
+  isHolding(): boolean {
+    return this.holdActive;
   }
 
   markThrowLineJump(): void {
@@ -304,7 +327,9 @@ export class StickmanState {
     // 文字を消す時の「掴んで放り投げる」ジェスチャー
     let throwProgress = -1;
     let comboHopY = 0;
-    if (this.throwActive) {
+    if (this.holdActive) {
+      throwProgress = Math.min(HOLD_PROGRESS, (now - this.holdStart) / THROW_DURATION_BASE);
+    } else if (this.throwActive) {
       throwProgress = Math.min(1, (now - this.throwStart) / this.throwDuration);
       if (this.throwLineJump) comboHopY = -Math.sin(throwProgress * Math.PI) * 10;
       if (throwProgress >= 1) {
@@ -326,7 +351,8 @@ export class StickmanState {
         this.pasteLineJump = false;
       }
     }
-    const isPasting = this.pasteActive && !inJumpSeq && !this.throwActive;
+    const throwing = this.holdActive || this.throwActive;
+    const isPasting = this.pasteActive && !inJumpSeq && !throwing;
 
     // 同一行内での大きな移動時の小さいホップ(改行ジャンプとは別の、軽い一発だけの跳ね)
     let hopY = 0;
@@ -341,7 +367,7 @@ export class StickmanState {
       if (hopProgress >= 1) this.hopActive = false;
     }
 
-    const isSelecting = this.selecting && !inJumpSeq && !this.throwActive && !isPasting;
+    const isSelecting = this.selecting && !inJumpSeq && !throwing && !isPasting;
 
     const status = this.jumpPhase === 'anticipate'
       ? '助走'
@@ -349,7 +375,9 @@ export class StickmanState {
         ? 'ジャンプ中'
         : this.jumpPhase === 'brace'
           ? '着地'
-          : this.throwActive
+          : this.holdActive
+            ? '構え'
+            : this.throwActive
             ? '放り投げ'
             : isPasting
               ? '貼り付け'
@@ -410,7 +438,7 @@ export class StickmanState {
       const raiseArmR = { x: 11, y: -32 };
       armL = lerpPoint(neutral.armL, raiseArmL, arcTuckAmt);
       armR = lerpPoint(neutral.armR, raiseArmR, arcTuckAmt);
-    } else if (this.throwActive) {
+    } else if (throwing) {
       // 放り投げ(棒人間は左向き=消した文字を背中側の画面右へ投げ捨てる):
       // ①溜め: 左足を大きく踏み込んで低く沈み、前屈みで足元から両手で掬うように掴む
       // ②投げ: 初速最大で体を右後ろへのけぞらせ、腕を伸ばし切って右上へ振り抜く(勢いで前足が浮く)

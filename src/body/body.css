@@ -1,35 +1,84 @@
-/* body+ 検出テストページ(/body/)の見た目。開発用なので素朴に */
-:root {
-  --ink: #2c2320;
-  --bg: #faf8f3;
+/* body+ (/body/) 専用の見た目。エディタ本体の見た目は ../style.css を使い回すので、ここは追加分だけ */
+
+.bodyplus {
   --line: #ddd8cc;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #eae7dd;
-    --bg: #1c1b18;
+  .bodyplus {
     --line: #3a382f;
   }
 }
-* {
-  box-sizing: border-box;
+
+/* 左上のM5接続バー(右上の効果音ボタンと同じ高さ・同じ見た目) */
+.bp-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  padding: 24px;
+  max-width: calc(100% - 120px);
 }
-body {
-  margin: 0;
+.bp-bar .dl-btn {
+  padding: 0 14px;
+}
+.bp-status {
+  align-self: center;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 2px 8px;
   background: var(--bg);
-  color: var(--ink);
-  font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Yu Gothic', sans-serif;
+  border-radius: 6px;
 }
-.page {
+.bp-status[data-kind='warn'] {
+  color: #b36b00;
+}
+.bp-status[data-kind='error'] {
+  color: #c0392b;
+}
+.bp-status[data-kind='hold'] {
+  color: #1f7a45;
+  font-weight: bold;
+}
+
+/* 掴んでいる文字(CSS Custom Highlight API。本文のDOMには触らない) */
+::highlight(caretman-hold) {
+  background-color: rgba(255, 204, 0, 0.45);
+  color: inherit;
+}
+
+/* 構えて待っている間は、棒人間がプルプル震える(translateは、位置決めに使っているtransformとは別のプロパティ) */
+.figure.holding {
+  animation: bp-tremble 90ms linear infinite alternate;
+}
+@keyframes bp-tremble {
+  from {
+    translate: -0.6px 0.4px;
+  }
+  to {
+    translate: 0.6px -0.4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .figure.holding {
+    animation: none;
+  }
+}
+
+/* 開発用の調整パネル(普段は閉じている) */
+.bp-dev {
   max-width: 560px;
   margin: 0 auto;
-  padding: 16px;
+  padding: 0 16px 48px;
+  font-size: 14px;
 }
-h1 {
-  font-size: 18px;
-  margin: 0 0 12px;
+.bp-dev summary {
+  cursor: pointer;
+  opacity: 0.7;
 }
-button {
+.bp-dev button {
   font: inherit;
   padding: 8px 14px;
   border: 1px solid var(--line);
@@ -38,42 +87,10 @@ button {
   color: inherit;
   cursor: pointer;
 }
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.connect p {
-  line-height: 1.7;
-  font-size: 14px;
-}
-.status {
-  margin-left: 10px;
-  font-size: 13px;
-}
-.status[data-kind='warn'] {
-  color: #b36b00;
-}
-.status[data-kind='error'] {
-  color: #c0392b;
-}
-.flash {
-  margin: 14px 0 6px;
-  height: 2.2em;
-  line-height: 2.2em;
-  text-align: center;
-  font-weight: bold;
-  border-radius: 8px;
-  color: transparent;
-  transition: background 0.3s, color 0.3s;
-}
-.flash.on {
-  background: #3ac26a;
-  color: #fff;
-  transition: none;
-}
 .dev-graph {
   width: 100%;
   height: auto;
+  margin-top: 10px;
   border: 2px solid var(--line);
   border-radius: 8px;
 }
@@ -106,4 +123,9 @@ button:disabled {
   padding-left: 1.4em;
   max-height: 220px;
   overflow: auto;
+}
+
+/* 左上の接続バーと本文が重ならないよう、本文の開始位置を下げる */
+.bodyplus .content {
+  padding-top: 120px;
 }

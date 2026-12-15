@@ -1,11 +1,9 @@
 import './style.css';
-import { CaretmanEditor } from './editor';
 import { defaultFilename, downloadTxt, TXT_MIME } from './download';
 import { INTRO_DEMO_STORAGE_KEY } from './introDemo';
 import { Autosaver, contentToHtml, loadSavedContent, shouldShowAutosaveNotice } from './autosave';
 import { delay } from './utils';
-import { Toast } from './toast';
-import { SoundFx } from './sound';
+import { mountEditor, requireEl } from './mountEditor';
 
 /**
  * このファイルの役割(ざっくり):
@@ -20,41 +18,14 @@ import { SoundFx } from './sound';
  * 実際の細かい処理(保存・ダウンロード等)はそれぞれ別ファイルの関数を呼び出しているだけ。
  */
 
-/** id指定でDOM要素を取得するための小さなヘルパー。見つからなければ分かりやすいエラーで落とす */
-function requireEl<T extends Element>(id: string): T {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`#${id} が見つかりません`);
-  return el as unknown as T;
-}
-
-const figureEl = requireEl<HTMLElement>('figure');
-const svgEl = figureEl.querySelector('svg');
-if (!svgEl) throw new Error('#figure 内に svg が見つかりません');
-
-const editor = new CaretmanEditor({
-  editor: requireEl('editor'),
-  wrap: requireEl('wrap'),
-  placeholder: requireEl('placeholder'),
-  figure: figureEl,
-  renderer: {
-    svg: svgEl,
-    cleanGroup: requireEl('clean-group'),
-    roughGroup: requireEl('rough-group'),
-    pHead: requireEl('p-head'),
-    pBody: requireEl('p-body'),
-    pArms: requireEl('p-arms'),
-    pLegs: requireEl('p-legs'),
-  },
-});
-editor.init();
+// エディタ・効果音・トーストの組み立ては、body+(/body/)と共通(mountEditor.ts)
+const { editor, sfx, toast, renderSoundButtons } = mountEditor();
 
 const autosaver = new Autosaver(() => editor.getPlainText());
 // 初回デモが打ち込んでいる文字は保存しない(途中で閉じると、次に開いた時にデモの文が本文として残ってしまうため)
 editor.setOnTextChanged(() => {
   if (!editor.isIntroDemoActive()) autosaver.scheduleSave();
 });
-
-const toast = new Toast(requireEl('toast'));
 
 // 自動保存の初回案内は、デモや最初の入力と被らないよう「ひと息ついたタイミング」まで待って出す
 const NOTICE_MIN_DELAY_MS = 1200;
@@ -82,40 +53,6 @@ void (async () => {
 
   if (shouldShowAutosaveNotice()) toast.show('入力内容はこのブラウザに自動保存されます');
 })();
-
-// ---- 効果音(初期はオフ。オンにした設定は次回以降も覚えている) ----
-const sfx = new SoundFx();
-editor.onPose = (now, pose, cues) => sfx.update(now, pose, cues);
-
-// ブラウザ(特にiOS)は、タップ・キー入力の「中」でないと音を有効化させてくれない。
-// 指が触れた瞬間のpointerdownでは許可されないことがあるので、click/touchend/keydownで受ける。
-// オフの間は何もしない(音を使わない人の画面に、音声の再生状態を作らないため)
-const unlockSound = (): void => {
-  if (sfx.enabled) sfx.unlock();
-};
-for (const type of ['click', 'touchend', 'keydown'] as const) {
-  window.addEventListener(type, unlockSound, { capture: true });
-}
-
-const soundButtons = [requireEl<HTMLButtonElement>('btn-sound'), requireEl<HTMLButtonElement>('sp-sound-btn')];
-const renderSoundButtons = (): void => {
-  for (const b of soundButtons) {
-    b.setAttribute('aria-pressed', String(sfx.enabled));
-    b.title = sfx.enabled ? '効果音: オン' : '効果音: オフ';
-  }
-};
-renderSoundButtons();
-for (const b of soundButtons) {
-  b.addEventListener('click', () => {
-    sfx.enabled = !sfx.enabled;
-    if (sfx.enabled) {
-      sfx.preview(); // 鳴ったことが分かるよう、足音を1回だけ
-    }
-    renderSoundButtons();
-    toast.show(sfx.enabled ? '効果音をオンにしました' : '効果音をオフにしました', 2000);
-    editor.focus();
-  });
-}
 
 // 本文が空の時にボタンを押しても、空のファイルを渡すのではなく「書くとできること」を案内する
 // (disabledにしないのは、押せない理由が伝わらず、押した時に案内を出すこともできなくなるため)
