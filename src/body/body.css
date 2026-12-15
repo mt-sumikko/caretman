@@ -132,10 +132,13 @@
 }
 .dev-log {
   font-size: 12px;
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
   padding-left: 1.4em;
-  max-height: 220px;
-  overflow: auto;
+  margin: 0;
+  /* パネルが伸びていかないよう、8行ぶんで高さを固定して、あふれた分はスクロールにする */
+  height: calc(1.5em * 8);
+  overflow-y: auto;
 }
 
 /* 左上の接続バーと本文が重ならないよう、本文の開始位置を下げる */
