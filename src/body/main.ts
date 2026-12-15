@@ -40,7 +40,7 @@ function isReady(): boolean {
 /** 待機中の状態表示 */
 function showIdleStatus(): void {
   if (simMode) setStatus('疑似モード: Backspaceで掴んで、Ctrl+Enterで投げる');
-  else if (ble.state === 'connected') setStatus('M5を強く振ると、1文字消えます(Backspaceで掴んでから振ってもOK)');
+  else if (ble.state === 'connected') setStatus('M5を強く振ると、1文字消えます');
   else if (ble.state === 'connecting') setStatus('接続中…', 'warn');
   else if (ble.state === 'idle') setStatus('M5未接続: Backspaceで文字が消せます', 'warn');
   else setStatus(ble.detail, ble.state === 'disconnected' ? 'warn' : 'error');
