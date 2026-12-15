@@ -1,5 +1,5 @@
 import type { Pose } from './types';
-import { HOP_DURATION, JUMP_DURATION, SWING_PERIOD_MS, THROW_RELEASE_PROGRESS, type SoundCues } from './pose';
+import { HOP_DURATION, JUMP_DURATION, THROW_RELEASE_PROGRESS, type SoundCues } from './pose';
 
 /**
  * 棒人間の動きに合わせた効果音(Web Audioで合成。音源ファイルなし)。
@@ -26,8 +26,6 @@ export class SoundFx {
   /** 音つきデモの間だけ、保存済みの設定に関係なく鳴らす(設定は書き換えない) */
   forceOn = false;
 
-  private prevStatus = '';
-  private prevNow = 0;
   private prevCues: SoundCues | null = null;
   private lastThrowSound = -Infinity;
   private lastStep = -Infinity;
@@ -271,16 +269,10 @@ export class SoundFx {
 
   // ---------- 状態の監視 ----------
 
-  update(now: number, pose: Pose, cues: SoundCues): void {
+  update(_now: number, _pose: Pose, cues: SoundCues): void {
     const prev = this.prevCues;
-    const prevStatus = this.prevStatus;
-    const prevNow = this.prevNow;
     this.prevCues = cues;
-    this.prevStatus = pose.status;
-    this.prevNow = now;
     if (!(this.on || this.forceOn) || !this.ready || !prev) return;
-
-    const status = pose.status;
 
     // 歩行: キャレットが1文字動いた瞬間に「トン」(打鍵と同時に鳴らす)。
     // ジャンプ/ホップ/投げ/貼り付けは専用の音があるので、その移動では鳴らさない
@@ -328,14 +320,6 @@ export class SoundFx {
     // 貼り付け: 軽く「ぺしっ」と1回だけ
     if (cues.pasteStart !== prev.pasteStart) this.pat(cues.pasteStart + 40, 0.9);
 
-    // 長い待機(煽り): ほぼ無音。体重移動のたびに、聞こえるか聞こえないかの小さな「トッ」だけ
-    if (status === '長い待機' && prevStatus === '長い待機') {
-      const s0 = Math.sign(Math.sin((prevNow / SWING_PERIOD_MS) * Math.PI * 2));
-      const s1 = Math.sign(Math.sin((now / SWING_PERIOD_MS) * Math.PI * 2));
-      if (s0 !== s1) this.footstep(now + 60, 0.15);
-    }
-
-    // あきらめて座り込む: ゆっくり「ペタン」と座るので、腰を下ろす瞬間にごく小さく1回だけ
-    if (status === 'あきらめて着席' && prevStatus !== 'あきらめて着席') this.pat(now + 650, 0.35);
+    // 待機中(長い待機・あきらめて着席)は鳴らさない。小さくても「コツコツ」と聞こえて気になるため、音は付けない
   }
 }
