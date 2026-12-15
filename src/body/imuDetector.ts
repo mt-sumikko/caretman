@@ -21,7 +21,7 @@ export interface ImuConfig {
   ignoreReturn: boolean;
 }
 
-export const DEFAULT_IMU_CONFIG: ImuConfig = { thresholdG: 2.5, cooldownMs: 700, directThresholdG: 3.5, directEnabled: true, ignoreReturn: false };
+export const DEFAULT_IMU_CONFIG: ImuConfig = { thresholdG: 2.5, cooldownMs: 350, directThresholdG: 3.5, directEnabled: true, ignoreReturn: false };
 
 /** 調整UIでスライダーにする数値の設定 */
 export type NumericConfigKey = 'thresholdG' | 'cooldownMs' | 'directThresholdG';
