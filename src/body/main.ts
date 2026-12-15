@@ -40,7 +40,7 @@ function isReady(): boolean {
 /** 待機中の状態表示 */
 function showIdleStatus(): void {
   if (simMode) setStatus('疑似モード: Backspaceで掴んで、Ctrl+Enterで投げる');
-  else if (ble.state === 'connected') setStatus('Backspaceで掴んで、M5を振って投げよう');
+  else if (ble.state === 'connected') setStatus('M5を強く振ると、1文字消えます(Backspaceで掴んでから振ってもOK)');
   else if (ble.state === 'connecting') setStatus('接続中…', 'warn');
   else if (ble.state === 'idle') setStatus('M5未接続: Backspaceで文字が消せます', 'warn');
   else setStatus(ble.detail, ble.state === 'disconnected' ? 'warn' : 'error');
@@ -60,8 +60,16 @@ const gate = new HoldGate(editor, {
 
 /** 投げを検出したときの出口。掴んでいる文字があれば、投げて消す */
 function onThrow(ev: ThrowEvent, simulated = false): void {
-  const thrown = gate.release(ev.strength);
-  panel.logEvent(ev, simulated, thrown ? '→ 投げた' : '(掴んでいないので空振り)', !thrown && !simulated);
+  if (gate.release(ev.strength)) {
+    panel.logEvent(ev, simulated, '→ 投げた');
+    return;
+  }
+  // 掴んでいない時: 強く振った時だけ、いきなり投げて消す(弱い振りは、Backspaceで掴んでから)
+  if (config.directEnabled && ev.peakG >= config.directThresholdG && gate.throwDirect(ev.strength, performance.now())) {
+    panel.logEvent(ev, simulated, '→ 投げだけで消した');
+    return;
+  }
+  panel.logEvent(ev, simulated, '(掴んでいないので空振り)', !simulated);
 }
 
 const panel = new ImuPanel(
@@ -119,10 +127,10 @@ requireEl<HTMLButtonElement>('btn-dl').addEventListener('click', () => {
   downloadTxt(text);
 });
 
-// URLに #dev を付けると、調整パネル(グラフ・センサーの数値・しきい値)を最初から開く
-const devPanel = requireEl<HTMLDetailsElement>('bp-dev');
+// URLに #dev を付けた時だけ、左下に調整パネル(グラフ・センサーの数値・しきい値)を浮かせる。付けていなければ一切見えない
+const devPanel = requireEl<HTMLElement>('bp-dev');
 const openDevIfHash = (): void => {
-  if (location.hash === '#dev') devPanel.open = true;
+  devPanel.hidden = location.hash !== '#dev';
 };
 openDevIfHash();
 window.addEventListener('hashchange', openDevIfHash);

@@ -13,12 +13,20 @@ export interface ImuConfig {
   thresholdG: number;
   /** 検出してから次に検出するまでの休み(ms)。1回の振りが2回に数えられないように */
   cooldownMs: number;
+  /** 「掴んでいない時」に、投げだけで消すための、より強い振りのしきい値(G)。弱い振りは、Backspaceで掴んでから振る */
+  directThresholdG: number;
+  /** 掴まなくても、強く振るだけで消せるようにするか */
+  directEnabled: boolean;
 }
 
-export const DEFAULT_IMU_CONFIG: ImuConfig = { thresholdG: 2.5, cooldownMs: 700 };
+export const DEFAULT_IMU_CONFIG: ImuConfig = { thresholdG: 2.5, cooldownMs: 700, directThresholdG: 3.5, directEnabled: true };
 
-export const IMU_CONFIG_FIELDS: { key: keyof ImuConfig; label: string; min: number; max: number; step: number }[] = [
+/** 調整UIでスライダーにする数値の設定 */
+export type NumericConfigKey = 'thresholdG' | 'cooldownMs' | 'directThresholdG';
+
+export const IMU_CONFIG_FIELDS: { key: NumericConfigKey; label: string; min: number; max: number; step: number }[] = [
   { key: 'thresholdG', label: '振ったとみなす加速度 (G)', min: 0.8, max: 8, step: 0.1 },
+  { key: 'directThresholdG', label: '投げだけで消す加速度 (G)', min: 1.5, max: 10, step: 0.1 },
   { key: 'cooldownMs', label: 'クールダウン (ms)', min: 100, max: 2000, step: 50 },
 ];
 

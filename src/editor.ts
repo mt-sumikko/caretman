@@ -58,7 +58,7 @@ export class CaretmanEditor {
   private introDemoCancelled = false;
   private onTextChanged: (() => void) | null = null;
   private pendingDeleted: DeletedText | null = null; // 消える直前に控えた文字(消えたあとの投げ演出用)
-  private releasingHold: { strength: number } | null = null; // 構えから投げて消している最中(演出を「溜めなし・強さつき」にする)
+  private releasingHold: { strength: number; grabbed: boolean } | null = null; // 構えから投げて消している最中(演出を「溜めなし・強さつき」にする)
   private pendingWhitespaceOnly = false; // 消えるのが空白だけ(飛ばすものがない)なら、投げモーションも出さない
 
   /** 毎フレーム、計算したポーズと各アクションの開始時刻を渡す口(効果音用) */
@@ -110,15 +110,15 @@ export class CaretmanEditor {
     this.figure.classList.remove('holding');
   }
 
-  /** body+: 掴んでいた範囲を、構えの姿勢から投げて消す。strengthは0〜1 */
-  releaseHold(range: Range, strength: number): void {
+  /** body+: 範囲を投げて消す。strengthは0〜1。grabbed=falseは、掴まずにいきなり投げる場合(溜めのモーションから入る) */
+  releaseHold(range: Range, strength: number, grabbed = true): void {
     this.cancelHold();
     this.editor.focus();
     const sel = window.getSelection();
     if (!sel) return;
     sel.removeAllRanges();
     sel.addRange(range);
-    this.releasingHold = { strength };
+    this.releasingHold = { strength, grabbed };
     this.captureDeleted(range); // execCommandではbeforeinputが来ないブラウザがあるので、自前で控える(デモのBackspaceと同じ)
     try {
       // execCommandだと、ブラウザ標準のUndo履歴にも積まれる(貼り付けと同じ理由)
@@ -609,14 +609,14 @@ export class CaretmanEditor {
         inputEvent.inputType?.startsWith('history');
       if (isDeleteType && newLength < this.lastTextLength && !this.pendingWhitespaceOnly) {
         const hold = this.releasingHold;
-        this.state.triggerThrow(performance.now(), this.lastTextLength - newLength, hold !== null);
+        this.state.triggerThrow(performance.now(), this.lastTextLength - newLength, hold?.grabbed === true);
         if (this.pendingDeleted) {
           spawnThrownText(
             this.pendingDeleted,
             this.state.getThrowDuration(),
             this.wrap,
             this.editor,
-            hold ? { fromHold: true, strength: hold.strength } : {},
+            hold ? { fromHold: hold.grabbed, strength: hold.strength } : {},
           );
         }
       }

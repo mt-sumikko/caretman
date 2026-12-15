@@ -1,4 +1,4 @@
-import { DEFAULT_IMU_CONFIG, IMU_CONFIG_FIELDS, type ImuConfig, type ThrowEvent } from './imuDetector';
+import { DEFAULT_IMU_CONFIG, IMU_CONFIG_FIELDS, type ImuConfig, type ThrowEvent, type NumericConfigKey } from './imuDetector';
 
 /**
  * しきい値調整用の開発UI。
@@ -61,7 +61,7 @@ export class ImuPanel {
     this.readout = root.querySelector('.dev-readout')!;
 
     const sliders = root.querySelector('.dev-sliders')!;
-    const inputs = new Map<keyof ImuConfig, { input: HTMLInputElement; out: HTMLOutputElement }>();
+    const inputs = new Map<NumericConfigKey, { input: HTMLInputElement; out: HTMLOutputElement }>();
     for (const f of IMU_CONFIG_FIELDS) {
       const row = document.createElement('label');
       row.className = 'dev-row';
@@ -77,7 +77,19 @@ export class ImuPanel {
       sliders.append(row);
       inputs.set(f.key, { input, out });
     }
+    // 掴まなくても、強く振るだけで消せるか(発表用のオン/オフ)
+    const directRow = document.createElement('label');
+    directRow.className = 'dev-check';
+    directRow.innerHTML = '<input type="checkbox"> 強く振るだけでも消す(掴まなくていい)';
+    const directBox = directRow.querySelector('input')!;
+    directBox.addEventListener('change', () => {
+      this.config.directEnabled = directBox.checked;
+      saveImuConfig(this.config);
+      onChange(this.config);
+    });
+    sliders.prepend(directRow);
     const sync = (): void => {
+      directBox.checked = this.config.directEnabled;
       for (const [key, { input, out }] of inputs) {
         input.value = String(this.config[key]);
         out.textContent = String(this.config[key]);

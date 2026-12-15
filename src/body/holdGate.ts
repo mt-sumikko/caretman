@@ -26,11 +26,14 @@ export interface HoldGateOptions {
 }
 
 export const DEFAULT_HOLD_TIMEOUT_MS = 8000;
+/** 打鍵のあと、この間は「投げだけで消す」を受け付けない(タイピングの揺れでの誤爆を避ける) */
+export const TYPING_QUIET_MS = 1000;
 const HIGHLIGHT_NAME = 'caretman-hold';
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
 
 export class HoldGate {
   private held: Range | null = null;
+  private lastTypedAt = -Infinity;
   private timer = 0;
   private readonly editor: CaretmanEditor;
   private readonly opts: HoldGateOptions;
@@ -72,7 +75,21 @@ export class HoldGate {
     this.opts.onHoldChange?.(false, reason);
   }
 
+  /**
+   * 掴まずに、いきなり投げて消す(強い振りだけ)。範囲選択があればその範囲、なければ直前の1文字。
+   * 入力欄にフォーカスがない／打鍵の直後／掴んでいる最中／消すものがない時は何もしない(false)
+   */
+  throwDirect(strength: number, now: number): boolean {
+    if (this.held || document.activeElement !== this.editor.element) return false;
+    if (now - this.lastTypedAt < TYPING_QUIET_MS) return false;
+    const range = this.targetRange();
+    if (!range) return false;
+    this.editor.releaseHold(range, strength, false);
+    return true;
+  }
+
   private onKeyDown(e: KeyboardEvent): void {
+    if (!MODIFIER_KEYS.has(e.key) && !this.opts.isThrowKey?.(e)) this.lastTypedAt = performance.now();
     if (e.isComposing || e.keyCode === 229) return; // 変換中のキーは触らない
     if (!this.opts.isReady()) {
       // つながっていない(または途中で切れた)。掴んでいたら離して、あとは普通に動かす
