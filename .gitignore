@@ -23,5 +23,3 @@ dist-ssr
 *.sln
 *.sw?
 
-# body+: wasm は npm パッケージからコピーして使う(scripts/copy-mediapipe.mjs)。モデル(.task)だけgitに入れる
-public/body/mediapipe/wasm
