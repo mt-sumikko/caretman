@@ -18,6 +18,8 @@ export interface DetectorConfig {
   minScaleFrac: number;
   /** 速さのなめらかさ(0〜1)。大きいほど反応が速く、ノイズも拾う */
   smoothing: number;
+  /** 振りの始点から終点までの移動が、基準長のこの倍率以上であること。1フレームの追跡のブレを弾く */
+  minTravel: number;
   /** 振りの向きが「画面の右上」とどれだけ近いか(cos)。-1なら向きを問わない、0.5なら±60度まで */
   minDirectionCos: number;
 }
@@ -31,6 +33,7 @@ export const DEFAULTS: Record<Mode, DetectorConfig> = {
     minScaleFrac: 0.05,
     smoothing: 0.6,
     minDirectionCos: 0.3,
+    minTravel: 1.2,
   },
   pose: {
     speedThreshold: 10,
@@ -40,6 +43,7 @@ export const DEFAULTS: Record<Mode, DetectorConfig> = {
     minScaleFrac: 0.08,
     smoothing: 0.6,
     minDirectionCos: -1,
+    minTravel: 1,
   },
 };
 
@@ -47,6 +51,7 @@ export const DEFAULTS: Record<Mode, DetectorConfig> = {
 export const CONFIG_FIELDS: { key: keyof DetectorConfig; label: string; min: number; max: number; step: number }[] = [
   { key: 'speedThreshold', label: '速さのしきい値 (基準長/秒)', min: 2, max: 60, step: 0.5 },
   { key: 'minDirectionCos', label: '向き: 右上との近さ (-1=問わない)', min: -1, max: 0.95, step: 0.05 },
+  { key: 'minTravel', label: '最短の移動距離 (基準長の倍)', min: 0, max: 4, step: 0.1 },
   { key: 'minSwingMs', label: '最短の振り時間 (ms)', min: 0, max: 200, step: 5 },
   { key: 'cooldownMs', label: 'クールダウン (ms)', min: 100, max: 2000, step: 50 },
   { key: 'minVisibility', label: '検出の信頼度の下限', min: 0, max: 1, step: 0.05 },
