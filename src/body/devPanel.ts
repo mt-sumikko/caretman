@@ -44,7 +44,7 @@ export class DevPanel {
     this.config = config;
     root.innerHTML = `
       <canvas class="dev-graph" width="480" height="140" aria-label="速さのグラフ"></canvas>
-      <div class="dev-legend"><span style="color:${SIDE_COLOR.left}">━ 人物の左</span> <span style="color:${SIDE_COLOR.right}">━ 人物の右</span> <span>┄ しきい値 / 振り終わり</span></div>
+      <div class="dev-legend"><span style="color:${SIDE_COLOR.left}">━ 人物の左</span> <span style="color:${SIDE_COLOR.right}">━ 人物の右</span> <span>┄ しきい値 / 再検出に戻る速さ</span></div>
       <div class="dev-sliders"></div>
       <div class="dev-actions">
         <button type="button" data-act="reset">初期値に戻す</button>
@@ -138,7 +138,7 @@ export class DevPanel {
     ctx.setLineDash([4, 4]);
     ctx.strokeStyle = '#888';
     ctx.lineWidth = 1;
-    for (const v of [this.config.speedThreshold, this.config.speedThreshold * 0.6]) {
+    for (const v of [this.config.speedThreshold, this.config.speedThreshold * 0.5]) {
       ctx.beginPath();
       ctx.moveTo(0, y(v));
       ctx.lineTo(w, y(v));

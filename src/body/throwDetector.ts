@@ -4,9 +4,10 @@ import type { DetectorConfig } from './detectorConfig';
  * 振り抜き検出。映像やDOMには依存せず、「フレームごとの追跡点(手のひら中心 or 手首)の座標」だけを受け取る。
  * (録画した座標列で、同じ入力から同じ結果が出るのでテスト・しきい値調整がしやすい)
  *
- * 考え方: 追跡点の速さ(基準の長さで割った値)を左右別々に見て、しきい値を超えている間のピークを覚えておき、
- * 速さが落ち着いた時点で、向きの条件を満たしていれば「投げた」と判定する
- * (投げの手を離す瞬間はピークの直後なので、体感のズレは小さい)。
+ * 考え方: 「直近 0.12〜0.45秒の間に、追跡点が正味でどれだけ動いたか」で判定する。
+ * 窓の始点から現在までの距離 ÷ 時間 を速さとし(基準の長さで割る)、速さ・移動距離・向きの3条件がそろったら「投げた」。
+ * 瞬間の速さではなく正味の移動を見るので、追跡のブレ(行って戻る)は打ち消され、速さがギザギザの払いも拾える。
+ * 手の検出が途中で途切れても、時間で数えるので影響しない。
  */
 
 export interface Point {
@@ -77,38 +78,49 @@ export interface FrameResult {
   rejected: RejectedSwing | null;
 }
 
-interface ArmState {
-  prev: Point | null;
-  prevT: number;
-  speed: number;
-  swingStart: number | null;
-  startPos: Point | null;
-  peak: number;
-  /** 直前フレームの移動量(向きの反転=往復の折り返しを見つけるため) */
-  prevMove: Point | null;
-  /** 見失い始めた時刻。見えている間は null */
-  lostSince: number | null;
+/** 判定に使う時間の窓(ms)。短い鋭い払いから、スーッと大きく払う動きまでを拾う */
+const WINDOWS_MS = [120, 200, 300, 450];
+/** 窓の実際の長さが、狙いの長さのこの割合に満たないものは使わない(サンプルが足りない) */
+const MIN_SPAN_RATIO = 0.6;
+/** これ以上途切れたら、動きの履歴を捨てる(復帰直後の「瞬間移動」を速さと誤認しないため) */
+const MAX_GAP_MS = 150;
+const HISTORY_MS = 500;
+/** 条件を満たしてから、速さがピークから落ち始める(この割合を下回る)か、この時間が過ぎたら確定する */
+const SETTLE_RATIO = 0.8;
+const MAX_CANDIDATE_MS = 120;
+/** 向きで見送ったログを、続けて出さない間隔(ms) */
+const REJECT_HOLD_MS = 400;
+/** 一度検出したあと、速さがしきい値のこの割合を下回るまでは次の検出をしない(同じ振りの二重検出防止) */
+const REARM_RATIO = 0.5;
+
+interface Sample {
+  t: number;
+  pos: Point;
 }
 
-const newArm = (): ArmState => ({
-  prev: null,
-  prevT: 0,
-  speed: 0,
-  swingStart: null,
-  startPos: null,
-  peak: 0,
-  prevMove: null,
-  lostSince: null,
-});
+/** ある窓での計測結果 */
+interface Measure {
+  /** 窓の中の正味の速さ(基準長/秒) */
+  speed: number;
+  /** 正味の移動距離(基準長の倍数) */
+  travel: number;
+  cos: number;
+  arrow: string;
+  from: Point;
+  to: Point;
+  spanMs: number;
+}
 
-/** しきい値のこの割合以上の速さの間を「1回の振り」として数える(始まりも終わりもこの速さ) */
-const LOW_RATIO = 0.5;
-/** これより長く続く「振り」は投げではない(ゆっくり大きく動かしているだけ) */
-const MAX_SWING_MS = 600;
-/** 折り返しの判定に使う、1フレームの最小の移動量(基準長に対する割合)。これ未満は手ぶれとして無視する */
-const MIN_TURN_MOVE = 0.1;
-/** フレーム間隔がこれを超えたら、間が空きすぎて速さが信用できないので捨てる */
-const MAX_GAP_MS = 150;
+interface ArmState {
+  samples: Sample[];
+  lostSince: number | null;
+  /** 条件を満たして、確定を待っている振り */
+  candidate: { startT: number; best: Measure } | null;
+  armed: boolean;
+  lastRejectT: number;
+}
+
+const newArm = (): ArmState => ({ samples: [], lostSince: null, candidate: null, armed: true, lastRejectT: -Infinity });
 
 /**
  * 振りの向きと「画面の右上」の近さ(cos)。
@@ -145,6 +157,34 @@ export class ThrowDetector {
     this.arms = { left: newArm(), right: newArm() };
   }
 
+  /** 直近の履歴から、いちばん速い窓の計測結果を返す(向きは問わない) */
+  private measure(arm: ArmState, now: number, scale: number): Measure | null {
+    const cur = arm.samples[arm.samples.length - 1];
+    let best: Measure | null = null;
+    for (const w of WINDOWS_MS) {
+      // 窓の始点: now - w 以降でいちばん古いサンプル
+      const ref = arm.samples.find((p) => p.t >= now - w);
+      if (!ref) continue;
+      const span = now - ref.t;
+      if (span < w * MIN_SPAN_RATIO) continue;
+      const dist = Math.hypot(cur.pos.x - ref.pos.x, cur.pos.y - ref.pos.y);
+      const travel = dist / scale;
+      const speed = travel / (span / 1000);
+      if (!best || speed > best.speed) {
+        best = {
+          speed,
+          travel,
+          cos: directionCos(ref.pos, cur.pos),
+          arrow: arrowOf(ref.pos, cur.pos),
+          from: ref.pos,
+          to: cur.pos,
+          spanMs: span,
+        };
+      }
+    }
+    return best;
+  }
+
   update(f: FrameInput): FrameResult {
     const result: FrameResult = {
       speed: { left: null, right: null },
@@ -160,106 +200,60 @@ export class ThrowDetector {
       const usable = s !== null && s.visibility >= c.minVisibility && s.scale >= f.frameWidth * c.minScaleFrac;
 
       if (!usable || !s) {
-        // 速い動きでは、手の検出が数フレーム途切れやすい。短い途切れ(MAX_GAP_MS以内)は振りを消さず、
-        // 復帰したときに「途切れた間の移動 ÷ 経過時間」を速さとして続きから数える。
-        // 長く途切れたら状態を捨てる(復帰直後の「瞬間移動」を速さと誤認しないため)
         if (arm.lostSince === null) arm.lostSince = f.t;
         if (f.t - arm.lostSince > MAX_GAP_MS) {
-          if (arm.swingStart !== null && arm.startPos && arm.prev && arm.peak >= c.speedThreshold) {
-            // 振りの途中で見失ったまま戻らなかった。理由が分かるようにログに残す
-            const end = arm.prev;
-            result.rejected = {
-              side,
-              peakSpeed: arm.peak,
-              directionCos: directionCos(arm.startPos, end),
-              arrow: arrowOf(arm.startPos, end),
-              from: arm.startPos,
-              to: end,
-              reason: 'lost',
-              durationMs: arm.prevT - arm.swingStart,
-              travel: 0,
-            };
-          }
+          // 長く途切れた。確定待ちの振りがあれば、条件は満たしていたのでここで確定する
+          if (arm.candidate) this.fire(result, side, arm.candidate.best, f.t, arm);
           this.arms[side] = newArm();
         }
-        result.swinging[side] = arm.swingStart !== null;
+        result.swinging[side] = arm.candidate !== null;
         continue;
       }
       arm.lostSince = null;
 
-      const before = arm.prev;
-      const dt = f.t - arm.prevT;
-      let move: Point | null = null;
-      if (before && dt > 0 && dt <= MAX_GAP_MS) {
-        move = { x: s.pos.x - before.x, y: s.pos.y - before.y };
-        const raw = Math.hypot(move.x, move.y) / s.scale / (dt / 1000);
-        arm.speed = arm.speed + (raw - arm.speed) * c.smoothing;
-      } else {
-        arm.speed = 0;
-        arm.swingStart = null;
-        arm.peak = 0;
-      }
-      arm.prev = s.pos;
-      arm.prevT = f.t;
-      result.speed[side] = arm.speed;
+      arm.samples.push({ t: f.t, pos: s.pos });
+      while (arm.samples.length && arm.samples[0].t < f.t - HISTORY_MS) arm.samples.shift();
 
-      // 往復(払って、戻す)の折り返し: 動く向きが逆になったら、そこで1回の振りを区切る。
-      // 区切らないと、往路と復路が1つの長い振りにつながって、向きの判定が崩れるため
-      const turned =
-        arm.swingStart !== null &&
-        move !== null &&
-        arm.prevMove !== null &&
-        Math.hypot(move.x, move.y) >= s.scale * MIN_TURN_MOVE &&
-        Math.hypot(arm.prevMove.x, arm.prevMove.y) >= s.scale * MIN_TURN_MOVE &&
-        move.x * arm.prevMove.x + move.y * arm.prevMove.y < 0;
-      arm.prevMove = move;
+      const m = this.measure(arm, f.t, s.scale);
+      result.speed[side] = m ? m.speed : 0;
+      if (!m) continue;
 
-      const low = c.speedThreshold * LOW_RATIO;
-      const begin = (): void => {
-        arm.swingStart = f.t;
-        arm.startPos = before ?? s.pos;
-        arm.peak = arm.speed;
-      };
+      if (!arm.armed && m.speed < c.speedThreshold * REARM_RATIO) arm.armed = true;
+      const passes = m.speed >= c.speedThreshold && m.travel >= c.minTravel;
 
-      if (arm.swingStart === null) {
-        // 振りの開始は、しきい値の半分の速さから数える(加速の最初から含めて、長さと向きを安定させる)
-        if (arm.speed >= low) begin();
-      } else {
-        if (arm.speed > arm.peak && !turned) arm.peak = arm.speed;
-        const dur = f.t - arm.swingStart;
-        const settled = arm.speed < low;
-        if (dur > MAX_SWING_MS && !settled) {
-          // 長すぎる振りは投げではない。速さが落ち着くまで待つ
-          arm.peak = 0;
-        } else if (settled || turned) {
-          // ピークがしきい値に届いた振りだけを候補にする(届かないものは、ただの動き)
-          if (arm.startPos && arm.peak >= c.speedThreshold) {
-            const end = s.pos;
-            const travel = Math.hypot(end.x - arm.startPos.x, end.y - arm.startPos.y) / s.scale;
-            const cos = directionCos(arm.startPos, end);
-            const arrow = arrowOf(arm.startPos, end);
-            const from = arm.startPos;
-            const rej = (reason: RejectedSwing['reason']): RejectedSwing => ({
-              side, peakSpeed: arm.peak, directionCos: cos, arrow, from, to: end, reason, durationMs: dur, travel,
-            });
-            if (dur > MAX_SWING_MS) result.rejected = rej('long');
-            else if (dur < c.minSwingMs) result.rejected = rej('short');
-            else if (travel < c.minTravel) result.rejected = rej('travel');
-            else if (cos < c.minDirectionCos) result.rejected = rej('direction');
-            else if (f.t - this.lastEventT >= c.cooldownMs) {
-              this.lastEventT = f.t;
-              const strength = Math.min(1, Math.max(0, (arm.peak / c.speedThreshold - 1) / 2));
-              result.event = { side, peakSpeed: arm.peak, strength, directionCos: cos, arrow, from, to: end, t: f.t };
-            }
-          }
-          arm.swingStart = null;
-          arm.peak = 0;
-          // 折り返しの直後に、戻しの振りがもう始まっていれば、その場で次の振りとして数え始める
-          if (turned && arm.speed >= low) begin();
+      if (arm.candidate) {
+        if (passes && m.cos >= c.minDirectionCos && m.speed > arm.candidate.best.speed) arm.candidate.best = m;
+        const settled = m.speed < arm.candidate.best.speed * SETTLE_RATIO;
+        if (settled || f.t - arm.candidate.startT >= MAX_CANDIDATE_MS) this.fire(result, side, arm.candidate.best, f.t, arm);
+      } else if (arm.armed && passes) {
+        if (m.cos >= c.minDirectionCos) {
+          if (f.t - this.lastEventT >= c.cooldownMs) arm.candidate = { startT: f.t, best: m };
+        } else if (f.t - arm.lastRejectT >= REJECT_HOLD_MS) {
+          // 速さも移動も足りているのに、向きが違う(戻しの動きなど)。調整の手がかりとしてUIに出す
+          arm.lastRejectT = f.t;
+          result.rejected = {
+            side,
+            peakSpeed: m.speed,
+            directionCos: m.cos,
+            arrow: m.arrow,
+            from: m.from,
+            to: m.to,
+            reason: 'direction',
+            durationMs: m.spanMs,
+            travel: m.travel,
+          };
         }
       }
-      result.swinging[side] = arm.swingStart !== null;
+      result.swinging[side] = arm.candidate !== null || m.speed >= c.speedThreshold;
     }
     return result;
+  }
+
+  private fire(result: FrameResult, side: Side, m: Measure, t: number, arm: ArmState): void {
+    arm.candidate = null;
+    arm.armed = false;
+    this.lastEventT = t;
+    const strength = Math.min(1, Math.max(0, (m.speed / this.config.speedThreshold - 1) / 2));
+    result.event = { side, peakSpeed: m.speed, strength, directionCos: m.cos, arrow: m.arrow, from: m.from, to: m.to, t };
   }
 }
