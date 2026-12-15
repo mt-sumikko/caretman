@@ -60,7 +60,7 @@ export interface RejectedSwing {
   from: Point;
   to: Point;
   /** 見送った理由 */
-  reason: 'direction' | 'short' | 'long' | 'travel';
+  reason: 'direction' | 'short' | 'long' | 'travel' | 'lost';
   /** 振りの移動距離(基準長に対する倍率) */
   travel: number;
   /** 振りの長さ(ms) */
@@ -86,6 +86,8 @@ interface ArmState {
   peak: number;
   /** 直前フレームの移動量(向きの反転=往復の折り返しを見つけるため) */
   prevMove: Point | null;
+  /** 見失い始めた時刻。見えている間は null */
+  lostSince: number | null;
 }
 
 const newArm = (): ArmState => ({
@@ -96,6 +98,7 @@ const newArm = (): ArmState => ({
   startPos: null,
   peak: 0,
   prevMove: null,
+  lostSince: null,
 });
 
 /** しきい値のこの割合以上の速さの間を「1回の振り」として数える(始まりも終わりもこの速さ) */
@@ -157,10 +160,32 @@ export class ThrowDetector {
       const usable = s !== null && s.visibility >= c.minVisibility && s.scale >= f.frameWidth * c.minScaleFrac;
 
       if (!usable || !s) {
-        // 見失ったら状態を捨てる(復帰直後の「瞬間移動」を速さと誤認しないため)
-        this.arms[side] = newArm();
+        // 速い動きでは、手の検出が数フレーム途切れやすい。短い途切れ(MAX_GAP_MS以内)は振りを消さず、
+        // 復帰したときに「途切れた間の移動 ÷ 経過時間」を速さとして続きから数える。
+        // 長く途切れたら状態を捨てる(復帰直後の「瞬間移動」を速さと誤認しないため)
+        if (arm.lostSince === null) arm.lostSince = f.t;
+        if (f.t - arm.lostSince > MAX_GAP_MS) {
+          if (arm.swingStart !== null && arm.startPos && arm.prev && arm.peak >= c.speedThreshold) {
+            // 振りの途中で見失ったまま戻らなかった。理由が分かるようにログに残す
+            const end = arm.prev;
+            result.rejected = {
+              side,
+              peakSpeed: arm.peak,
+              directionCos: directionCos(arm.startPos, end),
+              arrow: arrowOf(arm.startPos, end),
+              from: arm.startPos,
+              to: end,
+              reason: 'lost',
+              durationMs: arm.prevT - arm.swingStart,
+              travel: 0,
+            };
+          }
+          this.arms[side] = newArm();
+        }
+        result.swinging[side] = arm.swingStart !== null;
         continue;
       }
+      arm.lostSince = null;
 
       const before = arm.prev;
       const dt = f.t - arm.prevT;

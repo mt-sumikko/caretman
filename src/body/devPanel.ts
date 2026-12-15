@@ -117,7 +117,7 @@ export class DevPanel {
     const li = document.createElement('li');
     li.className = 'rejected';
     const time = new Date().toLocaleTimeString('ja-JP', { hour12: false });
-    const why = { direction: '向きが合わず', short: '振りが短すぎて', long: '振りが長すぎて', travel: '移動が小さすぎて' }[r.reason];
+    const why = { direction: '向きが合わず', short: '振りが短すぎて', long: '振りが長すぎて', travel: '移動が小さすぎて', lost: '振りの途中で手を見失って' }[r.reason];
     li.textContent = `${time} ✗ ${SIDE_LABEL[r.side]} ピーク ${r.peakSpeed.toFixed(1)} / 向き ${r.arrow} ${r.directionCos.toFixed(2)} (${shift(r.from, r.to)}) / ${Math.round(r.durationMs)}ms / 移動${r.travel.toFixed(1)} (${why}見送り)`;
     this.addLog(li);
   }
