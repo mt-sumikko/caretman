@@ -22,6 +22,10 @@ const BASE_HEIGHT_MULT = 1.35; // フォントサイズに対する基準倍率(
 // 立ちポーズの足位置(viewBox上のy=8)は、figureボックスの下端(y=16)より上にある。
 // その分だけ下にずらして、足先を文字のベースライン(=ボックス下端に合わせているcaret位置)へ寄せる
 const FOOT_BASELINE_OFFSET_RATIO = 3 / 60;
+// 導入デモの消し方: 先頭の数文字ぶんは、末尾から1文字ずつ消してから、残りをまとめて投げる
+const INTRO_DEMO_STAGED_DELETES = 2; // 1文字ずつ消す回数
+const INTRO_DEMO_STAGED_DELETE_GAP_MS = 260; // 1文字ずつ消す間隔(ms)。投げモーションが見える長さ
+const INTRO_DEMO_AFTER_STAGED_MS = 380; // 最後の1文字のあと、まとめて投げるまでの間(ms)
 const COMPOSITION_INPUT_TYPES = new Set(['insertCompositionText', 'deleteCompositionText', 'insertFromComposition']);
 
 export interface CaretmanEditorElements {
@@ -179,7 +183,24 @@ export class CaretmanEditor {
       this.introDemoActive = false;
       return;
     }
-    // デモの削除は直接DOMを空にするので、beforeinputが来ない。ここで全体を控えて投げる
+    // 最初の数文字は、Backspaceを押したように1文字ずつ消して(そのたびに投げる)、
+    // 残りをまとめて投げる。いきなり全部が消えるより、消し方が人の操作らしく見える
+    const staged = Math.min(INTRO_DEMO_STAGED_DELETES, Math.max(0, Array.from(text).length - 1));
+    for (let i = 0; i < staged; i++) {
+      if (this.introDemoCancelled) {
+        this.introDemoActive = false;
+        return;
+      }
+      this.demoDeleteLastChar();
+      await delay(INTRO_DEMO_STAGED_DELETE_GAP_MS);
+    }
+    if (staged > 0) await delay(INTRO_DEMO_AFTER_STAGED_MS);
+
+    if (this.introDemoCancelled) {
+      this.introDemoActive = false;
+      return;
+    }
+    // 残りの削除は直接DOMを空にするので、beforeinputが来ない。ここで全体を控えて投げる
     const all = document.createRange();
     all.selectNodeContents(this.editor);
     this.pendingDeleted = measureDeleted(all);
@@ -187,6 +208,23 @@ export class CaretmanEditor {
     this.editor.dispatchEvent(new InputEvent('input', { inputType: 'deleteContentBackward', bubbles: true }));
     this.introDemoActive = false;
     this.updatePlaceholder();
+  }
+
+  /** 導入デモ専用: キャレット直前の1文字を、Backspaceと同じ流れ(控える → 消す → inputイベント)で消す */
+  private demoDeleteLastChar(): void {
+    const node = this.editor.lastChild;
+    if (!node || node.nodeType !== Node.TEXT_NODE) return;
+    const text = node.textContent ?? '';
+    if (text === '') return;
+    const code = text.charCodeAt(text.length - 1);
+    const back = code >= 0xdc00 && code <= 0xdfff && text.length > 1 ? 2 : 1; // 絵文字などは2単位
+    const r = document.createRange();
+    r.setStart(node, text.length - back);
+    r.setEnd(node, text.length);
+    this.pendingWhitespaceOnly = false;
+    this.pendingDeleted = measureDeleted(r);
+    (node as Text).deleteData(text.length - back, back);
+    this.editor.dispatchEvent(new InputEvent('input', { inputType: 'deleteContentBackward', bubbles: true }));
   }
 
   private cancelIntroDemo(): void {
