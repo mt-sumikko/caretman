@@ -9,6 +9,14 @@ import { HOP_DURATION, JUMP_DURATION, THROW_RELEASE_PROGRESS, type SoundCues } f
  */
 
 const STORAGE_KEY = 'caretman:sound';
+
+/** 入口(ページ)ごとに変えたい設定。音色や鳴らし方は共通で、初期値と保存先だけ差し替える */
+export interface SoundFxOptions {
+  /** 保存された設定がまだ無いときの初期値(既定: false=オフ) */
+  defaultOn?: boolean;
+  /** 設定の保存先(localStorageのキー)。入口ごとに分けると、片方の設定がもう片方に影響しない */
+  storageKey?: string;
+}
 const STEP_MIN_GAP_MS = 60; // キー長押しで足音が連打にならないよう、これより近い足音は間引く
 const THROW_MIN_GAP_MS = 120; // Backspace長押し: これより近い「シュッ」は鳴らさない
 const THROW_QUIET_GAP_MS = 300; // これより近い「シュッ」は小さく鳴らす
@@ -31,15 +39,20 @@ export class SoundFx {
   private lastStep = -Infinity;
   private stepSide = false;
 
-  constructor() {
+  private readonly storageKey: string;
+
+  constructor(options: SoundFxOptions = {}) {
+    this.storageKey = options.storageKey ?? STORAGE_KEY;
+    this.on = options.defaultOn ?? false;
     try {
-      this.on = localStorage.getItem(STORAGE_KEY) === '1';
+      const saved = localStorage.getItem(this.storageKey);
+      if (saved !== null) this.on = saved === '1';
     } catch {
-      // localStorageが使えない環境では、毎回オフから始める
+      // localStorageが使えない環境では、毎回初期値から始める
     }
   }
 
-  /** 効果音のオン/オフ。変えたら次回以降も覚えておく(初期はオフ) */
+  /** 効果音のオン/オフ。変えたら次回以降も覚えておく(初期値は入口ごとに決める。既定はオフ) */
   get enabled(): boolean {
     return this.on;
   }
@@ -48,7 +61,7 @@ export class SoundFx {
     this.on = v;
     if (!v) this.keepAlive?.pause(); // オフの間は、無音ループもOSの「再生中」表示も残さない
     try {
-      localStorage.setItem(STORAGE_KEY, v ? '1' : '0');
+      localStorage.setItem(this.storageKey, v ? '1' : '0');
     } catch {
       // 保存できなくても今回のセッションでは使える
     }

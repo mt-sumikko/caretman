@@ -34,11 +34,19 @@ export function measureDeleted(range: Range): DeletedText | null {
   return { text, rect };
 }
 
+export interface SpawnOptions {
+  /** 構え(掴み)を済ませてから投げる時はtrue: 溜めを飛ばして、すぐ飛び出す */
+  fromHold?: boolean;
+  /** 投げの強さ 0〜1(body+)。大きいほど遠く・速く回って飛ぶ。省略時は従来どおり */
+  strength?: number;
+}
+
 export function spawnThrownText(
   del: DeletedText,
   throwDuration: number,
   wrap: HTMLElement,
   editor: HTMLElement,
+  options: SpawnOptions = {},
 ): void {
   if (prefersReducedMotion() || active >= MAX_CONCURRENT) return;
   if (typeof Element.prototype.animate !== 'function') return;
@@ -64,12 +72,13 @@ export function spawnThrownText(
   wrap.appendChild(el);
   active++;
 
-  const grabMs = throwDuration * THROW_RELEASE_PROGRESS;
+  const grabMs = options.fromHold ? 0 : throwDuration * THROW_RELEASE_PROGRESS;
   const total = grabMs + FLIGHT_MS;
   const launch = grabMs / total;
-  const dist = (2 + Math.random() * 1.5) * em + Math.min(4, chars.length) * 0.4 * em;
+  const power = options.strength === undefined ? 1 : 0.8 + options.strength * 1.0; // 弱い振り0.8倍〜強い振り1.8倍
+  const dist = ((2 + Math.random() * 1.5) * em + Math.min(4, chars.length) * 0.4 * em) * power;
   const peak = (2.2 + Math.random() * 1.2) * em;
-  const spin = (Math.random() < 0.5 ? -1 : 1) * (300 + Math.random() * 300);
+  const spin = (Math.random() < 0.5 ? -1 : 1) * (300 + Math.random() * 300) * power;
   const liftX = -0.1 * em;
   const liftY = -0.3 * em;
 

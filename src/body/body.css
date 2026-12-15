@@ -1,0 +1,154 @@
+/* body+ (/body/) 専用の見た目。エディタ本体の見た目は ../style.css を使い回すので、ここは追加分だけ */
+
+.bodyplus {
+  --line: #ddd8cc;
+}
+@media (prefers-color-scheme: dark) {
+  .bodyplus {
+    --line: #3a382f;
+  }
+}
+
+/* 左上のM5接続バー(右上の効果音ボタンと同じ高さ・同じ見た目) */
+.bp-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  padding: 24px;
+  max-width: calc(100% - 120px);
+}
+.bp-bar .dl-btn {
+  padding: 0 14px;
+}
+.bp-status {
+  align-self: center;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 2px 8px;
+  background: var(--bg);
+  border-radius: 6px;
+}
+.bp-status[data-kind='warn'] {
+  color: #b36b00;
+}
+.bp-status[data-kind='error'] {
+  color: #c0392b;
+}
+.bp-status[data-kind='hold'] {
+  color: #1f7a45;
+  font-weight: bold;
+}
+
+/* 掴んでいる文字(CSS Custom Highlight API。本文のDOMには触らない) */
+::highlight(caretman-hold) {
+  background-color: rgba(255, 204, 0, 0.45);
+  color: inherit;
+}
+
+/* 構えて待っている間は、棒人間がプルプル震える(translateは、位置決めに使っているtransformとは別のプロパティ) */
+.figure.holding {
+  animation: bp-tremble 90ms linear infinite alternate;
+}
+@keyframes bp-tremble {
+  from {
+    translate: -0.6px 0.4px;
+  }
+  to {
+    translate: 0.6px -0.4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .figure.holding {
+    animation: none;
+  }
+}
+
+/* 開発用の調整パネル(#dev の時だけ表示)。エディタと並べて見られるよう、左下に浮かせる */
+.bp-dev {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 900;
+  width: min(380px, calc(100vw - 32px));
+  max-height: calc(100vh - 140px);
+  overflow: auto;
+  padding: 4px 14px 12px;
+  font-size: 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+}
+.bp-dev[hidden] {
+  display: none;
+}
+.dev-check {
+  display: block;
+  font-size: 13px;
+  margin: 8px 0;
+}
+.bp-dev button {
+  font: inherit;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.dev-graph {
+  width: 100%;
+  height: auto;
+  margin-top: 10px;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+}
+.dev-graph.flash {
+  border-color: #3ac26a;
+  background: rgba(58, 194, 106, 0.15);
+}
+.dev-legend {
+  font-size: 12px;
+  display: flex;
+  gap: 12px;
+  margin: 4px 0 10px;
+}
+.dev-row {
+  display: grid;
+  grid-template-columns: 11em 1fr 3em;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  margin: 4px 0;
+}
+.dev-actions {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+.dev-log {
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  padding-left: 1.4em;
+  margin: 0;
+  /* パネルが伸びていかないよう、8行ぶんで高さを固定して、あふれた分はスクロールにする */
+  height: calc(1.5em * 8);
+  overflow-y: auto;
+}
+
+/* 左上の接続バーと本文が重ならないよう、本文の開始位置を下げる */
+.bodyplus .content {
+  padding-top: 120px;
+}
+.dev-readout {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, Menlo, monospace;
+  margin: 0 0 10px;
+  white-space: pre-wrap;
+}

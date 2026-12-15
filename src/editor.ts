@@ -58,6 +58,7 @@ export class CaretmanEditor {
   private introDemoCancelled = false;
   private onTextChanged: (() => void) | null = null;
   private pendingDeleted: DeletedText | null = null; // 消える直前に控えた文字(消えたあとの投げ演出用)
+  private releasingHold: { strength: number; grabbed: boolean } | null = null; // 構えから投げて消している最中(演出を「溜めなし・強さつき」にする)
   private pendingWhitespaceOnly = false; // 消えるのが空白だけ(飛ばすものがない)なら、投げモーションも出さない
 
   /** 毎フレーム、計算したポーズと各アクションの開始時刻を渡す口(効果音用) */
@@ -90,6 +91,41 @@ export class CaretmanEditor {
 
   setTextureEnabled(v: boolean): void {
     this.textureEnabled = v && this.renderer.roughAvailable;
+  }
+
+  /** 入力欄の要素(body+の「掴んで待つ」処理が、キー操作を横取りするために使う) */
+  get element(): HTMLElement {
+    return this.editor;
+  }
+
+  /** body+: 文字を掴んで構える(文字はまだ消えない)。投げる合図は releaseHold で渡す */
+  beginHold(): void {
+    this.state.beginHold(performance.now());
+    this.figure.classList.add('holding');
+  }
+
+  /** body+: 投げずに構えをやめる */
+  cancelHold(): void {
+    this.state.endHold();
+    this.figure.classList.remove('holding');
+  }
+
+  /** body+: 範囲を投げて消す。strengthは0〜1。grabbed=falseは、掴まずにいきなり投げる場合(溜めのモーションから入る) */
+  releaseHold(range: Range, strength: number, grabbed = true): void {
+    this.cancelHold();
+    this.editor.focus();
+    const sel = window.getSelection();
+    if (!sel) return;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    this.releasingHold = { strength, grabbed };
+    this.captureDeleted(range); // execCommandではbeforeinputが来ないブラウザがあるので、自前で控える(デモのBackspaceと同じ)
+    try {
+      // execCommandだと、ブラウザ標準のUndo履歴にも積まれる(貼り付けと同じ理由)
+      document.execCommand('delete');
+    } finally {
+      this.releasingHold = null;
+    }
   }
 
   focus(): void {
@@ -572,9 +608,16 @@ export class CaretmanEditor {
         (inputEvent.inputType?.startsWith('delete') && !isCompositionInput) ||
         inputEvent.inputType?.startsWith('history');
       if (isDeleteType && newLength < this.lastTextLength && !this.pendingWhitespaceOnly) {
-        this.state.triggerThrow(performance.now(), this.lastTextLength - newLength);
+        const hold = this.releasingHold;
+        this.state.triggerThrow(performance.now(), this.lastTextLength - newLength, hold?.grabbed === true);
         if (this.pendingDeleted) {
-          spawnThrownText(this.pendingDeleted, this.state.getThrowDuration(), this.wrap, this.editor);
+          spawnThrownText(
+            this.pendingDeleted,
+            this.state.getThrowDuration(),
+            this.wrap,
+            this.editor,
+            hold ? { fromHold: hold.grabbed, strength: hold.strength } : {},
+          );
         }
       }
       this.pendingDeleted = null;

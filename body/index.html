@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>caretman body+ | 投げて消す</title>
+    <!-- 発表・実験用のページ。検索エンジンには載せない -->
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+  </head>
+  <body>
+    <div class="page bodyplus">
+      <!-- 左上: M5(Bluetooth)の接続と状態。右上(.toolbar)は本体と同じ効果音ボタン -->
+      <div class="bp-bar">
+        <button class="dl-btn" id="connect" type="button">M5 をつなぐ</button>
+        <span id="status" class="bp-status" role="status" data-kind="ok"></span>
+      </div>
+      <header class="toolbar">
+        <button class="dl-btn sound-btn" id="btn-sound" type="button" aria-label="効果音" aria-pressed="false">
+          <svg class="snd-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor" />
+            <path class="snd-wave" d="M15.5 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" />
+            <path class="snd-mute" d="M16 9.5l5 5M21 9.5l-5 5" />
+          </svg>
+        </button>
+        <!-- 本文を.txtファイルとしてダウンロードする(PCのみ表示) -->
+        <button class="dl-btn" id="btn-dl" type="button">
+          <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M466.54-345.85q-6.23-2.3-11.85-7.92L330.31-478.15q-8.92-8.93-8.81-20.89.12-11.96 8.81-21.27 9.31-9.3 21.38-9.61 12.08-.31 21.39 9L450-444v-306q0-12.77 8.62-21.38Q467.23-780 480-780t21.38 8.62Q510-762.77 510-750v306l76.92-76.92q8.93-8.92 21.19-8.81 12.27.12 21.58 9.42 8.69 9.31 9 21.08.31 11.77-9 21.08L505.31-353.77q-5.62 5.62-11.85 7.92-6.23 2.31-13.46 2.31t-13.46-2.31ZM252.31-180Q222-180 201-201q-21-21-21-51.31v-78.46q0-12.77 8.62-21.38 8.61-8.62 21.38-8.62t21.38 8.62q8.62 8.61 8.62 21.38v78.46q0 4.62 3.85 8.46 3.84 3.85 8.46 3.85h455.38q4.62 0 8.46-3.85 3.85-3.84 3.85-8.46v-78.46q0-12.77 8.62-21.38 8.61-8.62 21.38-8.62t21.38 8.62q8.62 8.61 8.62 21.38v78.46Q780-222 759-201q-21 21-51.31 21H252.31Z" /></svg>
+          ダウンロード
+        </button>
+      </header>
+
+      <div class="content">
+        <div class="editor-wrap" id="wrap">
+          <div
+            class="editor"
+            id="editor"
+            contenteditable="true"
+            spellcheck="false"
+            role="textbox"
+            aria-multiline="true"
+            aria-label="本文"
+            aria-placeholder="入力まってるよ〜"
+          ></div>
+          <!-- 本文が空の時だけ、棒人間の右隣に薄く出す一言(文字を打つと消える) -->
+          <div class="placeholder" id="placeholder" aria-hidden="true">入力まってるよ〜</div>
+          <div class="figure" id="figure" aria-hidden="true">
+            <svg viewBox="-30 -70 60 100">
+              <defs>
+                <!--
+                  maskUnits/x/y/width/heightを明示して固定範囲にしている。
+                  これを指定しないとmaskUnitsはデフォルトのobjectBoundingBox(=マスク対象要素
+                  である#rough-groupの「現在の描画内容の外接ボックス」基準)になり、ジャンプ中
+                  など棒人間の姿勢が大きく動いて外接ボックスが変化すると、マスク範囲が動いた分
+                  だけ頭などがマスク範囲からはみ出て見えなくなる不具合が起きていた。
+                  範囲はviewBoxと同じ(-30 -70 60 100)。ジャンプの頂点では頭がy≒-58まで上がり、
+                  放り投げの腕はx≒±22まで出るので、それも覆える広さにしてある。
+                  鉛筆テクスチャ画像もこの範囲全体に敷く(縦横比を保ったまま覆うslice)。画像の範囲が
+                  狭いと、その外側は「テクスチャなし=真っ黒な線」になり、ジャンプで頭が境目をまたいだ時に
+                  濃さの差が横線のように見えてしまうため。本番のテクスチャ画像は横3:縦5の比率で作るとよい。
+                  白いrectの上に画像をopacity 0.5で重ねているのは、ざらつき(線が透ける部分)の効き具合を半分に
+                  抑えるため。そのままだと文字サイズくらいまで縮んだ時に線全体が薄いグレーに見えてしまう。
+                  もっと濃く/かすれさせたい時はこのopacityを上げ下げする(1=画像そのまま、0=ざらつきなし)。
+                -->
+                <mask
+                  id="pencil-mask"
+                  maskUnits="userSpaceOnUse"
+                  x="-30"
+                  y="-70"
+                  width="60"
+                  height="100"
+                  maskContentUnits="userSpaceOnUse"
+                >
+                  <rect x="-30" y="-70" width="60" height="100" fill="#fff" />
+                  <image
+                    href="/textures/pencil-grain.webp"
+                    x="-30"
+                    y="-70"
+                    width="60"
+                    height="100"
+                    preserveAspectRatio="xMidYMid slice"
+                    opacity="0.5"
+                  />
+                </mask>
+              </defs>
+              <g id="clean-group">
+                <path class="stroke" id="p-head" d=""></path>
+                <path class="stroke" id="p-body" d=""></path>
+                <path class="stroke" id="p-arms" d=""></path>
+                <path class="stroke" id="p-legs" d=""></path>
+              </g>
+              <g id="rough-group" mask="url(#pencil-mask)"></g>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- URLに #dev を付けた時だけ、左下に浮かぶ調整パネル -->
+      <aside class="bp-dev" id="bp-dev" hidden aria-label="しきい値の調整(開発用)">
+        <div id="dev" class="dev"></div>
+      </aside>
+    </div>
+
+    <div class="toast" id="toast" role="status"></div>
+
+    <script type="module" src="/src/body/main.ts"></script>
+  </body>
+</html>
