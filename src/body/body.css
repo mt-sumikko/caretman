@@ -129,3 +129,10 @@
 .bodyplus .content {
   padding-top: 120px;
 }
+.dev-readout {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, Menlo, monospace;
+  margin: 0 0 10px;
+  white-space: pre-wrap;
+}

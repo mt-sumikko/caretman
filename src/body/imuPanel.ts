@@ -34,6 +34,10 @@ export class ImuPanel {
   private graph: HTMLCanvasElement;
   private log: HTMLElement;
   private rate: HTMLElement;
+  private readout: HTMLElement;
+  private maxG = 0;
+  private maxT = 0;
+  private misses = 0; // 掴んでいない時の投げ(空振り)の累計。誤爆の目安
   private points: { t: number; g: number }[] = [];
   private config: ImuConfig;
   private flashTimer = 0;
@@ -44,6 +48,7 @@ export class ImuPanel {
     root.innerHTML = `
       <canvas class="dev-graph" width="480" height="140" aria-label="加速度のグラフ"></canvas>
       <div class="dev-legend"><span style="color:#2a7de1">━ 動的加速度(G)</span> <span>┄ しきい値</span> <span class="rate"></span></div>
+      <div class="dev-readout" aria-label="センサーの値"></div>
       <div class="dev-sliders"></div>
       <div class="dev-actions">
         <button type="button" data-act="reset">初期値に戻す</button>
@@ -53,6 +58,7 @@ export class ImuPanel {
     this.graph = root.querySelector('.dev-graph')!;
     this.log = root.querySelector('.dev-log')!;
     this.rate = root.querySelector('.rate')!;
+    this.readout = root.querySelector('.dev-readout')!;
 
     const sliders = root.querySelector('.dev-sliders')!;
     const inputs = new Map<keyof ImuConfig, { input: HTMLInputElement; out: HTMLOutputElement }>();
@@ -96,6 +102,16 @@ export class ImuPanel {
   }
 
   /** 毎サンプル(50Hz)呼ぶ */
+  /** 現在のセンサーの値(動的加速度・各軸の平均・直近3秒の最大)を数字で見せる */
+  setReadout(now: number, s: { peakG: number; ax: number; ay: number; az: number }): void {
+    if (s.peakG >= this.maxG || now - this.maxT > 3000) {
+      this.maxG = s.peakG;
+      this.maxT = now;
+    }
+    const f = (v: number): string => v.toFixed(2).padStart(5);
+    this.readout.textContent = `いま ${f(s.peakG)}G / 直近3秒の最大 ${f(this.maxG)}G / 軸 x${f(s.ax)} y${f(s.ay)} z${f(s.az)}`;
+  }
+
   push(t: number, g: number): void {
     this.points.push({ t, g });
     const cutoff = t - GRAPH_SECONDS * 1000;
@@ -107,10 +123,11 @@ export class ImuPanel {
     this.rate.textContent = hz === null ? '' : `受信 ${hz}Hz`;
   }
 
-  logEvent(ev: ThrowEvent, simulated = false, note = ''): void {
+  logEvent(ev: ThrowEvent, simulated = false, note = '', miss = false): void {
+    if (miss) this.misses++;
     const li = document.createElement('li');
     const time = new Date().toLocaleTimeString('ja-JP', { hour12: false });
-    li.textContent = `${time} ✓ ${simulated ? '(疑似) ' : ''}ピーク ${ev.peakG.toFixed(1)}G / 強さ ${ev.strength.toFixed(2)}${note ? ` ${note}` : ''}`;
+    li.textContent = `${time} ✓ ${simulated ? '(疑似) ' : ''}ピーク ${ev.peakG.toFixed(1)}G / 強さ ${ev.strength.toFixed(2)}${note ? ` ${note}` : ''}${miss ? ` [空振り累計 ${this.misses}回]` : ''}`;
     this.log.prepend(li);
     while (this.log.children.length > 30) this.log.lastElementChild?.remove();
     this.graph.classList.add('flash');

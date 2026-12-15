@@ -1,5 +1,5 @@
 import './style.css';
-import { defaultFilename, downloadTxt, TXT_MIME } from './download';
+import { defaultFilename, downloadTxt, EMPTY_DOWNLOAD_HINT, TXT_MIME } from './download';
 import { INTRO_DEMO_STORAGE_KEY } from './introDemo';
 import { Autosaver, contentToHtml, loadSavedContent, shouldShowAutosaveNotice } from './autosave';
 import { delay } from './utils';
@@ -56,7 +56,6 @@ void (async () => {
 
 // 本文が空の時にボタンを押しても、空のファイルを渡すのではなく「書くとできること」を案内する
 // (disabledにしないのは、押せない理由が伝わらず、押した時に案内を出すこともできなくなるため)
-const EMPTY_DOWNLOAD_HINT = 'なにか書くと、.txtファイルでダウンロードできます';
 const EMPTY_SHARE_HINT = 'なにか書くと、.txtファイルを共有できます';
 
 requireEl<HTMLButtonElement>('btn-dl').addEventListener('click', () => {

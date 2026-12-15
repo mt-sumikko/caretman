@@ -4,6 +4,9 @@
  * サーバーには何も送らず、ブラウザの中だけでファイルを組み立ててダウンロードさせている。
  */
 
+/** 本文が空のときにダウンロードボタンを押したときの案内 */
+export const EMPTY_DOWNLOAD_HINT = 'なにか書くと、.txtファイルでダウンロードできます';
+
 export const TXT_MIME = 'text/plain;charset=utf-8';
 
 /** 保存・共有するファイル名(untitled_日付.txt) */

@@ -1,5 +1,6 @@
 import '../style.css';
 import './body.css';
+import { downloadTxt, EMPTY_DOWNLOAD_HINT } from '../download';
 import { mountEditor, requireEl } from '../mountEditor';
 import { BleImu, type BleState, type ImuSample } from './bleImu';
 import { HoldGate } from './holdGate';
@@ -41,7 +42,7 @@ function showIdleStatus(): void {
   if (simMode) setStatus('疑似モード: Backspaceで掴んで、Ctrl+Enterで投げる');
   else if (ble.state === 'connected') setStatus('Backspaceで掴んで、M5を振って投げよう');
   else if (ble.state === 'connecting') setStatus('接続中…', 'warn');
-  else if (ble.state === 'idle') setStatus('M5未接続: Backspaceは普通に消えます', 'warn');
+  else if (ble.state === 'idle') setStatus('M5未接続: Backspaceで文字が消せます', 'warn');
   else setStatus(ble.detail, ble.state === 'disconnected' ? 'warn' : 'error');
 }
 
@@ -60,7 +61,7 @@ const gate = new HoldGate(editor, {
 /** 投げを検出したときの出口。掴んでいる文字があれば、投げて消す */
 function onThrow(ev: ThrowEvent, simulated = false): void {
   const thrown = gate.release(ev.strength);
-  panel.logEvent(ev, simulated, thrown ? '→ 投げた' : '(掴んでいないので空振り)');
+  panel.logEvent(ev, simulated, thrown ? '→ 投げた' : '(掴んでいないので空振り)', !thrown && !simulated);
 }
 
 const panel = new ImuPanel(
@@ -77,6 +78,7 @@ let rateT = performance.now();
 const ble = new BleImu(
   (s: ImuSample) => {
     panel.push(performance.now(), s.peakG);
+    panel.setReadout(performance.now(), s);
     const ev = detector.update({ t: s.t, peakG: s.peakG });
     if (ev) onThrow(ev);
     rateCount++;
@@ -106,5 +108,23 @@ connectBtn.addEventListener('click', () => {
   if (ble.state === 'connected') ble.disconnect();
   void ble.connect().then(() => editor.focus()); // つないだら、すぐ打てるように入力欄へ戻す
 });
+
+// ダウンロード(本体と同じ。保存データには触らない)
+requireEl<HTMLButtonElement>('btn-dl').addEventListener('click', () => {
+  const text = editor.getPlainText();
+  if (!text.trim()) {
+    toast.show(EMPTY_DOWNLOAD_HINT, 5000);
+    return;
+  }
+  downloadTxt(text);
+});
+
+// URLに #dev を付けると、調整パネル(グラフ・センサーの数値・しきい値)を最初から開く
+const devPanel = requireEl<HTMLDetailsElement>('bp-dev');
+const openDevIfHash = (): void => {
+  if (location.hash === '#dev') devPanel.open = true;
+};
+openDevIfHash();
+window.addEventListener('hashchange', openDevIfHash);
 
 editor.focus();
