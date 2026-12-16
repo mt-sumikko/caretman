@@ -88,8 +88,20 @@ export class ImuPanel {
       onChange(this.config);
     });
     sliders.prepend(directRow);
+    // 逆向きの振り(振り戻し)を無視するか。クールダウンを短くしても二重に消えないようにする試み
+    const returnRow = document.createElement('label');
+    returnRow.className = 'dev-check';
+    returnRow.innerHTML = '<input type="checkbox"> 振り戻し(逆向き)は無視する';
+    const returnBox = returnRow.querySelector('input')!;
+    returnBox.addEventListener('change', () => {
+      this.config.ignoreReturn = returnBox.checked;
+      saveImuConfig(this.config);
+      onChange(this.config);
+    });
+    sliders.prepend(returnRow);
     const sync = (): void => {
       directBox.checked = this.config.directEnabled;
+      returnBox.checked = this.config.ignoreReturn;
       for (const [key, { input, out }] of inputs) {
         input.value = String(this.config[key]);
         out.textContent = String(this.config[key]);
@@ -139,7 +151,7 @@ export class ImuPanel {
     if (miss) this.misses++;
     const li = document.createElement('li');
     const time = new Date().toLocaleTimeString('ja-JP', { hour12: false });
-    li.textContent = `${time} ✓ ${simulated ? '(疑似) ' : ''}ピーク ${ev.peakG.toFixed(1)}G / 強さ ${ev.strength.toFixed(2)}${note ? ` ${note}` : ''}${miss ? ` [空振り累計 ${this.misses}回]` : ''}`;
+    li.textContent = `${time} ✓ ${simulated ? '(疑似) ' : ''}ピーク ${ev.peakG.toFixed(1)}G / 強さ ${ev.strength.toFixed(2)}${ev.sinceLastMs === null ? '' : ` / 前回から${Math.round(ev.sinceLastMs)}ms`}${ev.dot === null ? '' : ` / 向き${ev.dot >= 0 ? '+' : ''}${ev.dot.toFixed(2)}${ev.isReturn ? '(戻し)' : ''}`}${note ? ` ${note}` : ''}${miss ? ` [空振り累計 ${this.misses}回]` : ''}`;
     this.log.prepend(li);
     while (this.log.children.length > 30) this.log.lastElementChild?.remove();
     this.graph.classList.add('flash');

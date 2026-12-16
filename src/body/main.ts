@@ -60,6 +60,10 @@ const gate = new HoldGate(editor, {
 
 /** 投げを検出したときの出口。掴んでいる文字があれば、投げて消す */
 function onThrow(ev: ThrowEvent, simulated = false): void {
+  if (config.ignoreReturn && ev.isReturn) {
+    panel.logEvent(ev, simulated, '→ 振り戻しなので無視');
+    return;
+  }
   if (gate.release(ev.strength)) {
     panel.logEvent(ev, simulated, '→ 投げた');
     return;
@@ -87,7 +91,7 @@ const ble = new BleImu(
   (s: ImuSample) => {
     panel.push(performance.now(), s.peakG);
     panel.setReadout(performance.now(), s);
-    const ev = detector.update({ t: s.t, peakG: s.peakG });
+    const ev = detector.update({ t: s.t, peakG: s.peakG, ax: s.ax, ay: s.ay, az: s.az });
     if (ev) onThrow(ev);
     rateCount++;
     const now = performance.now();
